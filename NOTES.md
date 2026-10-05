@@ -83,7 +83,56 @@ JS 侧用一个 pending 表把回调 ID 对回 Promise。见 `CapsuleBridge.disp
 **遗留**：这是容器级的职责，不只影响示例应用。§11.4 要求"删除记录要二次确认"，
 现在容器能正确承载这个确认框了，但容器自己还不提供统一的确认组件给应用用。
 
-### 3. `Web` 的 `src` 是数据绑定，会和 `loadUrl` 打架
+### 3. `getRdbStore` 的 `customDir` 不是相对 `databaseDir`
+
+**症状**：用 `{name: 'x.db', customDir: 'sub'}` 打开一个已经写在
+`<databaseDir>/sub/x.db` 的 SQLite 文件，**不报错**，但库里一张表都没有
+（`SELECT name FROM sqlite_master` 返回空）。
+
+**原因**：RDB 会在 `databaseDir` 下面**再套一层 `rdb/`** 才放库文件。实测：
+`context.databaseDir` 返回 `.../database/entry`，而主库 `lian.db` 实际在
+`.../database/entry/**rdb**/lian.db`。所以照文档把文件写到
+`<databaseDir>/<customDir>/` 会放错地方，RDB 在它自己的位置新建一个空库。
+
+**危险性**：它**不报错**。表现是"文件明明写对了、也能打开、就是读不到数据"，
+非常容易误判成文件损坏或权限问题。定位靠的是把
+`SELECT name FROM sqlite_master` 打出来 —— 看到的是我们自己的表还是空列表，
+一眼就能分辨。
+
+**解法**：不写死 `rdb` 这个名字，用应用主库自己在哪来判断：
+
+```ts
+private rdbRoot(): string {
+  const base = this.context.databaseDir;
+  if (fs.accessSync(`${base}/rdb/${DB_NAME}`)) return `${base}/rdb`;
+  if (fs.accessSync(`${base}/${DB_NAME}`)) return base;
+  return `${base}/rdb`;   // 兜底
+}
+```
+
+换版本、换设备导致布局变化时，这个判断会跟着走。
+
+### 4. ⚠️ 导入器每次启动重灌种子，把用户数据冲掉
+
+**症状**：电梯游戏玩到 78 分、6 枚徽章，杀进程重开后**回到导入那一刻的存档**
+（71 分、5 枚徽章）。而且完全看不出是哪一层的问题 —— 桥接调用日志正常
+（`OnInvokeMethod: method name: lsSet`）、没有落盘失败、数据也确实写进去了。
+
+**原因**：纯粹的**我自己的设计错误**。`CapsuleImporter` 每次启动都会重新导入
+随包示例，并把 `doc_storage` 重灌进 localStorage。我甚至把这个错误假设写进了
+注释：「对示例应用来说这是期望行为（它们的数据本来就是种子数据）」
+—— 对你的真实游戏进度来说完全不是。
+
+**`doc_storage` 是应用已经保存的数据，不是"种子"。** 这个区别是整个 bug 的核心。
+
+**解法**：按文档 §7.1 的「代码与数据分离」——代码随版本更新（重铺 `apps/`），
+数据只在应用**第一次出现**时灌入，之后归应用自己管。判断依据是
+`apps/{appId}/manifest.json` 是否存在，必须在写 manifest **之前**判断。
+
+**验证**：修复后重启，日志变成 `更新已有应用 ... (保留用户数据)`，
+游戏状态从 71 分前进到 78 分而不是回退。
+
+### 5. `Web` 的 `src` 是数据绑定，会和 `loadUrl` 打架
 
 **症状**：按官方建议的"先 `about:blank`、在 `onControllerAttached` 里注册代理、
 再 `loadUrl` 真实地址"写，页面一片空白。日志里能看到：
@@ -369,19 +418,17 @@ localStorage.setItem(STORAGE_KEY, JSON.stringify({ maxFloor, elevatorFloor, ... 
 
 > **最新的进度和中断点见 `HANDOFF.md`** —— 那里有恢复工作的完整步骤。
 
-1. **`.capsule` 导入** —— 代码写完但运行时报 `14800030 Unable to open the
-   database file`，调试中断在这里。详见 `HANDOFF.md` 第三节
-2. **资产 API 真机验证** —— `assets.add/list/delete` 完全没测过，
+1. **资产 API 真机验证** —— `assets.add/list/delete` 完全没测过，
    base64 传输路径和 `lian://asset/` 渲染都需要实测
-3. **`WriteBatcher` 的合并效果埋点** —— `batchCount` 已经有了，缺一个
+2. **`WriteBatcher` 的合并效果埋点** —— `batchCount` 已经有了，缺一个
    自动化的快速连点测试
-4. **应用隔离验证** —— 让示例请求 `lian://com.other.app/secret.txt`，应被拒
-5. **`prompt()` 的输入框** —— 目前按"取消"处理（比返回空串安全）
-6. **文件选择器** —— 让用户能直接从手机里挑 `.capsule`。也是导入的正式 UX：
+3. **应用隔离验证** —— 让示例请求 `lian://com.other.app/secret.txt`，应被拒
+4. **`prompt()` 的输入框** —— 目前按"取消"处理（比返回空串安全）
+5. **文件选择器** —— 让用户能直接从手机里挑 `.capsule`。也是导入的正式 UX：
    `hdc` 以 shell 身份运行不能写沙箱，所以调试期只能用 `rawfile/samples/`
-7. **`.bento.html` 的处理** —— 它是自包含的（外壳 HTML + deflate+base86 压缩的
+6. **`.bento.html` 的处理** —— 它是自包含的（外壳 HTML + deflate+base86 压缩的
    运行时 + `type="application/bento+json"` 的文档数据），零容器依赖。
    属于简的范畴，奁这边只需要能当普通 HTML 文件打开
-8. **权限模型** —— `.capsule` 里有 `app_permissions(permission, reason)` 表，
+7. **权限模型** —— `.capsule` 里有 `app_permissions(permission, reason)` 表，
    文档里完全没有对应的设计
-9. **同步层** —— 先解决第四节的三个阻断点再动手
+8. **同步层** —— 先解决第四节的三个阻断点再动手

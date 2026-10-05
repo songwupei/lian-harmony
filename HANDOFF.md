@@ -1,7 +1,11 @@
 # 交接存档
 
-**存档时间**：2026-10-05 18:00
-**状态**：代码可编译、可签名、可装机；一项功能调试到一半。
+**更新时间**：2026-10-05 21:50
+**状态**：容器最小闭环 + localStorage 镜像 + `.capsule` 导入**全部跑通并真机验证**。
+
+`电梯游戏`（从你手上的 `电梯小司机.capsule` 导入）在真机上完整运行：
+导入时恢复出存档（71 分 / 5 徽章），玩到 78 分 / 6 徽章 / 楼层扩到 20，
+杀进程重开后**状态是新的而不是回退** —— 读、写、持久化三条路径都验证过了。
 
 ---
 
@@ -44,6 +48,8 @@ node tools/verify-sql-design.mjs      # 35 项断言，应全绿
 | JS 对话框接管 | ✅ | confirm 弹 ArkUI 原生框，删除流程走通 |
 | **localStorage 镜像** | ✅ | 「第 2 次打开（共 1 个键）」—— 写入跨重启持久化 |
 | 内置应用版本感知重铺 | ✅ | 日志 `1.0.0 → 1.0.1`，且**没碰数据** |
+| **`.capsule` 导入** | ✅ | `电梯游戏` 出现在首页，代码 + 存档一并恢复 |
+| 导入应用的完整闭环 | ✅ | 见下方「电梯游戏验证」 |
 
 **三个真机独有的坑**（都已在 `NOTES.md` 一之二节详述，改动都在代码里）：
 
@@ -54,69 +60,51 @@ node tools/verify-sql-design.mjs      # 35 项断言，应全绿
 
 ---
 
-## 三、⚠️ 中断在这里：`.capsule` 导入
+## 三、`.capsule` 导入：已跑通
 
-### 现状
+### 电梯游戏验证（完整闭环）
 
-代码全部写完、编译通过，但**运行时报错**：
+导入你的 `电梯小司机.capsule` 之后，真机上跑出来的结果：
 
-```
-CapsuleImporter: 导入失败 随包示例 elevator.capsule: {"code":14800030}
-LianHost: 导入 .capsule: 导入失败：SQLite: Unable to open the database file.
-```
+| 检查点 | 结果 |
+|---|---|
+| 首页出现「电梯游戏」 | ✅ 带来源说明「从 .capsule 导入」 |
+| 打开后恢复出存档 | ✅ 71 分 / 5 徽章 / 电梯在 10 楼 / 3 个小朋友的位置 —— 与 `doc_storage` 里的 JSON 逐项对应 |
+| 可交互 | ✅ 点小朋友，电梯过去接，乘客上梯 |
+| 写入落盘 | ✅ 玩到 78 分 / 6 徽章 / 楼层扩到 20 |
+| 杀进程重开后 | ✅ **是新状态不是回退** |
 
-`14800030` = 打开数据库文件失败。
+### 调试过程中解掉的两个坑
 
-### 已经排除的
+**1. `getRdbStore` 的 `customDir` 不是相对 `databaseDir`**
 
-- ❌ `isReadOnly: true` —— 去掉之后仍然失败（这一版代码里已经去掉了）
-- ✅ 源文件本身是好的：`sqlite3` 能正常读，表结构完整
-- ✅ 文件复制逻辑：源文件 106496 字节
+RDB 会在 `databaseDir` 下**再套一层 `rdb/`**。照文档把文件写到
+`<databaseDir>/<customDir>/` 会放错地方，RDB 在它自己的位置新建一个空库 ——
+**不报错**，只是读不到任何表（`sqlite_master` 返回空）。定位靠的是把这个
+查询打出来。解法是用应用主库自己的位置推断那一层叫什么，不写死。
 
-### 下一步该查什么
+**2. 导入器每次启动重灌种子，把用户进度冲掉**
 
-1. **加日志确认 scratch 文件真的写进去了**
-   代码里已经有一行 `打开临时库: ..., N 字节`，但那版日志没打到（可能被上一轮的
-   错误路径提前 return 了）。先确认 `fs.statSync(scratch).size` 是否等于 106496。
+`doc_storage` 是**应用已保存的数据**，不是"种子"。原实现每次启动都重灌，
+导致玩到 78 分后重启回到 71 分。改成首次导入才灌数据，之后只按版本更新代码
+（§7.1 代码与数据分离）。
 
-2. **确认 `context.databaseDir` 的实际值**
-   实测沙箱结构是：
-   ```
-   /data/app/el2/100/database/com.songwupei.lian/entry/rdb/   ← databaseDir 大概在这
-   ```
-   `customDir` 文档说"相对 databaseDir"，但 RDB 可能还会再套一层自己的命名规则。
-   用 `hdc shell ls` 看 scratch 目录里到底有什么。
+两个坑的完整记录在 `NOTES.md` 一之二节的第 3、4 条。
 
-3. **试试不用 customDir**：把临时文件放到 `<databaseDir>/<name>` 直接打开，
-   排除 customDir 这一层。
-
-4. **换个思路**：`StoreConfig` 里还有个 `rootDir`（@since 18），文档说是
-   "Specifies the root directory relative to the database" —— 可能比 customDir
-   更适合指向任意路径。
-
-5. **实在不行就绕开 RDB**：用 `fs` 把 `.capsule` 整个读进内存，自己解析 SQLite
-   页面格式（可行但工作量大）。或者换一条更实际的路：**用系统文件选择器
-   （`@ohos.file.picker`）让用户挑文件**，同时也能顺带解决"怎么把文件弄进沙箱"
-   这个问题。
-
-### 相关的调试入口
-
-- 导入器在 `LianHost.init()` 里自动跑（启动时扫 `filesDir/import/` + `rawfile/samples/`）
-- 首页也有「扫描导入」按钮，不用重开应用
-- 随包示例放在 `apps/lian/entry/src/main/resources/rawfile/samples/elevator.capsule`
-  （就是你的 `电梯小司机.capsule`，106KB）
-
-### 为什么要走 rawfile 这条来源
+### 为什么导入有两条来源
 
 `hdc` 以 `uid=2000(shell)` 运行，**能读应用沙箱但不能写**：
 
 ```
-mkdir: '/data/app/el2/100/base/com.songwupei.lian/files/import': Permission denied
+mkdir: '.../files/import': Permission denied
 ```
 
-所以调试期没法把 `.capsule` 直接推进 `filesDir/import/`。`rawfile` 是随 HAP
-打进去的，容器能直接读 —— 这条来源让导入路径在任何环境下都可验证。
-两条来源（`import/` 给用户、`samples/` 给预置）都保留。
+所以调试期没法把 `.capsule` 直接推进 `filesDir/import/`。`rawfile/samples/`
+是随 HAP 打进去的，容器能直接读。两条来源都保留：
+`filesDir/import/` 给用户，`rawfile/samples/` 给预置。
+
+> 正式 UX 应该是**系统文件选择器**（`@ohos.file.picker`），让用户直接从手机里
+> 挑 `.capsule`。列为待办。
 
 ---
 

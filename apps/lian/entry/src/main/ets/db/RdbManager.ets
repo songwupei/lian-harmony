@@ -3,7 +3,17 @@ import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
 const TAG: string = 'RdbManager';
-const DB_NAME: string = 'lian.db';
+
+/**
+ * 应用主库的文件名。
+ *
+ * 导出它是给 `CapsuleImporter` 用的：RDB 打开外部数据库时会在
+ * `context.databaseDir` 下再套一层 `rdb/`（实测目录是
+ * `.../database/<bundle>/<module>/rdb/lian.db`，而 `databaseDir` 报的是
+ * `.../database/<module>`）。导入器靠"这个文件在哪"来判断那一层叫什么，
+ * 而不是把布局写死。
+ */
+export const DB_NAME: string = 'lian.db';
 
 /** 所有应用的所有文档都存在这一张表里。 */
 export const DOC_RECORDS: string = 'doc_records';

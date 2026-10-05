@@ -4,6 +4,7 @@ import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppRegistry } from './AppRegistry';
 import { LocalStorageApi } from '../bridge/LocalStorageApi';
+import { DB_NAME } from '../db/RdbManager';
 
 const TAG: string = 'CapsuleImporter';
 
@@ -104,13 +105,7 @@ export class CapsuleImporter {
     return results;
   }
 
-  /**
-   * 导入随包的示例 .capsule。
-   *
-   * 每次都跑，靠 appId 稳定（由应用名派生）来保证幂等 —— 重复导入会覆盖
-   * 代码、重放 doc_storage 到 localStorage。对示例应用来说这是期望行为
-   * （它们的数据本来就是种子数据），所以不需要额外的"已导入"标记。
-   */
+  /** 导入随包的示例 .capsule。首次装代码 + 灌数据，之后只按版本更新代码。 */
   private async importBundledSamples(): Promise<ImportOutcome[]> {
     const results: ImportOutcome[] = [];
     try {
@@ -142,10 +137,16 @@ export class CapsuleImporter {
       const f = fs.openSync(scratch,
         fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
       try {
-        fs.writeSync(f.fd, ab);
+        const written: number = fs.writeSync(f.fd, ab);
+        hilog.info(0x0000, TAG,
+          '写临时库: rawfile %{public}d 字节 → 写入 %{public}d → 落盘 %{public}d',
+          bytes.byteLength, written, fs.statSync(scratch).size);
       } finally {
         fs.closeSync(f);
       }
+      hilog.info(0x0000, TAG,
+        '路径: filesDir=%{public}s | databaseDir=%{public}s | scratch=%{public}s',
+        this.context.filesDir, this.context.databaseDir, scratch);
       return await this.importStaged(scratch, displayGuess, `随包示例 ${name}`);
     } catch (err) {
       hilog.error(0x0000, TAG, '导入随包示例失败 %{public}s: %{public}s',
@@ -176,13 +177,38 @@ export class CapsuleImporter {
   }
 
   /**
-   * 把源文件搬到 databaseDir 下的临时目录。
+   * RDB 真正放数据库文件的那一层目录。
    *
-   * `getRdbStore` 的 customDir 只能相对 databaseDir，够不到 filesDir，
-   * 所以无论来源是哪，都得先把字节放到它看得见的地方。
+   * **实测**：`context.databaseDir` 返回 `.../database/entry`，但 RDB 会把库
+   * 文件放进它下面的 `rdb/` 里（`.../database/entry/rdb/lian.db`）。而
+   * `customDir` 是相对 databaseDir 之后再拼的 —— 所以照文档把文件写到
+   * `<databaseDir>/<customDir>/` 会放错地方，RDB 在它自己的位置新建一个空库，
+   * 于是一张表都读不到（表现为 `RDB 打开后看到的表: []`，而不是报错，
+   * 很容易误判成"文件坏了"）。
+   *
+   * 不写死 `rdb` 这个名字：用应用主库自己在哪来判断。换版本、换设备导致
+   * 布局变化时，这个判断会跟着走，不需要改代码。
+   */
+  private rdbRoot(): string {
+    const base: string = this.context.databaseDir;
+    if (fs.accessSync(`${base}/rdb/${DB_NAME}`)) {
+      return `${base}/rdb`;
+    }
+    if (fs.accessSync(`${base}/${DB_NAME}`)) {
+      return base;
+    }
+    // 两个都没有通常意味着主库还没建起来，按观测到的布局兜底
+    return `${base}/rdb`;
+  }
+
+  /**
+   * 把源文件搬到 RDB 看得见的目录。
+   *
+   * `getRdbStore` 只能按 `databaseDir + customDir + name` 定位，够不到
+   * filesDir，所以无论来源是哪，都得先把字节放到它够得着的地方。
    */
   private async stageToScratch(label: string): Promise<string> {
-    const scratchDir: string = `${this.context.databaseDir}/${SCRATCH_DIR}`;
+    const scratchDir: string = `${this.rdbRoot()}/${SCRATCH_DIR}`;
     if (!fs.accessSync(scratchDir)) {
       fs.mkdirSync(scratchDir, true);
     }
@@ -223,6 +249,12 @@ export class CapsuleImporter {
         scratchName, SCRATCH_DIR, fs.statSync(scratch).size);
       store = await relationalStore.getRdbStore(this.context, config);
 
+      // 诊断：RDB 打开之后，它眼里这个库有哪些表？
+      // 如果看到 testschema/doc_records 之类我们自己的表，就说明它开的不是
+      // 那个 .capsule，而是在别处新建了一个空库 —— 这比任何路径推断都直接。
+      const tables: string[] = await this.listTables(store);
+      hilog.info(0x0000, TAG, 'RDB 打开后看到的表: [%{public}s]', tables.join(', '));
+
       // 3. 读三张表
       const meta: Map<string, string> = await this.readKeyValue(store, 'app_meta');
       const name: string = meta.get('app_name') ?? displayGuess;
@@ -240,6 +272,8 @@ export class CapsuleImporter {
 
       // 5. 落地：代码进 apps/，元数据进 manifest.json
       const dir: string = this.registry.appDirOf(appId);
+      // 这一行决定了后面要不要灌数据 —— 必须在写 manifest 之前判断
+      const isFirstImport: boolean = !fs.accessSync(`${dir}/manifest.json`);
       if (!fs.accessSync(dir)) {
         fs.mkdirSync(dir, true);
       }
@@ -252,23 +286,39 @@ export class CapsuleImporter {
         description: `从 .capsule 导入（来源 ${sourceLabel}）`
       }, null, 2));
 
-      // 6. doc_storage → localStorage 镜像。键是一对一搬的。
+      /*
+       * 6. doc_storage → localStorage 镜像。**只在首次导入时灌。**
+       *
+       * 这里踩过一个坑，值得写清楚：`doc_storage` 是**应用已经保存的数据**，
+       * 不是"种子"。最初的实现每次启动都把它重灌一遍，结果是用户玩了半天
+       * 电梯游戏、接送了新人、分数变了，下次打开全部回到导入那一刻的存档
+       * —— 而且完全看不出是哪一层出的问题，因为写入本身是好的。
+       *
+       * 现在按文档 §7.1 的"代码与数据分离"来：代码随版本更新（重铺 apps/），
+       * 数据只在应用第一次出现时灌入，之后归应用自己管。重铺代码不会碰数据，
+       * 这条原则在 AppRegistry.seedBuiltins 里也验证过了。
+       */
       let seeded: number = 0;
-      const keys: string[] = Array.from(storage.keys());
-      for (let i = 0; i < keys.length; i++) {
-        const r: string = await this.localStore.set(appId,
-          JSON.stringify({ key: keys[i], value: storage.get(keys[i]) }));
-        // 这里不检查 r 的 ok —— 单个键失败不该让整个导入失败，
-        // 应用至少能以"这部分数据是默认值"的状态跑起来
-        if (r.indexOf('"ok":true') >= 0) {
-          seeded++;
+      if (isFirstImport) {
+        const keys: string[] = Array.from(storage.keys());
+        for (let i = 0; i < keys.length; i++) {
+          const r: string = await this.localStore.set(appId,
+            JSON.stringify({ key: keys[i], value: storage.get(keys[i]) }));
+          // 单个键失败不该让整个导入失败 —— 应用至少能以"这部分是默认值"跑起来
+          if (r.indexOf('"ok":true') >= 0) {
+            seeded++;
+          }
         }
+        hilog.info(0x0000, TAG, '首次导入 %{public}s → %{public}s (灌入 %{public}d 个存储键)',
+          sourceLabel, appId, seeded);
+      } else {
+        hilog.info(0x0000, TAG, '更新已有应用 %{public}s → %{public}s (保留用户数据)',
+          sourceLabel, appId);
       }
-
-      hilog.info(0x0000, TAG, '已导入 %{public}s → %{public}s (%{public}d 个存储键)',
-        sourceLabel, appId, seeded);
       return { ok: true, appId: appId, name: name,
-        message: `已导入「${name}」v${version}，带 ${seeded} 条数据` };
+        message: isFirstImport
+          ? `已导入「${name}」v${version}，带 ${seeded} 条数据`
+          : `已更新「${name}」v${version}，数据保留` };
     } catch (err) {
       hilog.error(0x0000, TAG, '导入失败 %{public}s: %{public}s',
         sourceLabel, JSON.stringify(err));
@@ -285,6 +335,25 @@ export class CapsuleImporter {
         }
       }
     }
+  }
+
+  /** 列出库里的用户表。纯诊断用。 */
+  private async listTables(store: relationalStore.RdbStore): Promise<string[]> {
+    const out: string[] = [];
+    try {
+      const rs: relationalStore.ResultSet = await store.querySql(
+        `SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`);
+      try {
+        while (rs.goToNextRow()) {
+          out.push(rs.getString(rs.getColumnIndex('name')));
+        }
+      } finally {
+        rs.close();
+      }
+    } catch (err) {
+      out.push(`查询失败: ${JSON.stringify(err)}`);
+    }
+    return out;
   }
 
   /** 读一张 `(key, value)` 形状的表。表不存在时返回空 Map 而不是抛。 */
