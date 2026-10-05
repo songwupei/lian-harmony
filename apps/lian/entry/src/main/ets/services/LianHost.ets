@@ -1,0 +1,125 @@
+import { common } from '@kit.AbilityKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { RdbManager } from '../db/RdbManager';
+import { WriteBatcher } from '../db/WriteBatcher';
+import { AppRegistry } from './AppRegistry';
+import { CapsuleBridge } from '../bridge/CapsuleBridge';
+import { CollectionApi } from '../bridge/CollectionApi';
+import { AssetApi } from '../bridge/AssetApi';
+import { MetaApi } from '../bridge/MetaApi';
+import { LocalStorageApi } from '../bridge/LocalStorageApi';
+import { CapsuleImporter } from './CapsuleImporter';
+
+/**
+ * 容器进程级的共享状态。
+ *
+ * RdbManager 和 WriteBatcher 必须是**单例**，理由不是省内存，而是正确性：
+ * WriteBatcher 的不变量是"全进程只有它开事务"。要是每个应用页面各建一个
+ * batcher，两个页面同时写就会撞上 SQLite 的嵌套事务限制。
+ */
+const TAG: string = 'LianHost';
+
+export class LianHost {
+  private static instance: LianHost | null = null;
+
+  private context: common.Context | null = null;
+  private rdb: RdbManager = new RdbManager();
+  private writeBatcher: WriteBatcher | null = null;
+  private appRegistry: AppRegistry | null = null;
+  private assets: AssetApi | null = null;
+  private meta: MetaApi | null = null;
+  private collections: CollectionApi | null = null;
+  private localStore: LocalStorageApi | null = null;
+  private importer: CapsuleImporter | null = null;
+  private ready: boolean = false;
+
+  static get(): LianHost {
+    if (LianHost.instance === null) {
+      LianHost.instance = new LianHost();
+    }
+    return LianHost.instance;
+  }
+
+  async init(context: common.Context): Promise<void> {
+    if (this.ready) {
+      return;
+    }
+    this.context = context;
+    await this.rdb.init(context);
+    this.writeBatcher = new WriteBatcher(this.rdb.require());
+    this.collections = new CollectionApi(this.rdb, this.writeBatcher);
+    this.assets = new AssetApi(this.rdb, context.filesDir);
+    this.meta = new MetaApi(context);
+    this.localStore = new LocalStorageApi(this.rdb, this.writeBatcher);
+    this.appRegistry = new AppRegistry(context);
+    this.importer = new CapsuleImporter(context, this.appRegistry, this.localStore);
+    await this.appRegistry.seedBuiltins();
+    // 自动导入 filesDir/import/ 下待处理的 .capsule。放在启动时而不是只在
+    // 点按钮时跑，用户就只需要 hdc file send 进去再重开应用，不用找按钮。
+    try {
+      const outcomes = await this.importer.importPending();
+      for (let i = 0; i < outcomes.length; i++) {
+        hilog.info(0x0000, TAG, '导入 .capsule: %{public}s', outcomes[i].message);
+      }
+    } catch (err) {
+      hilog.error(0x0000, TAG, '自动导入失败: %{public}s', JSON.stringify(err));
+    }
+    this.ready = true;
+  }
+
+  isReady(): boolean {
+    return this.ready;
+  }
+
+  registry(): AppRegistry {
+    if (this.appRegistry === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.appRegistry;
+  }
+
+  batcher(): WriteBatcher {
+    if (this.writeBatcher === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.writeBatcher;
+  }
+
+  filesDir(): string {
+    return this.appContext().filesDir;
+  }
+
+  /** 名字不能叫 context —— 会和同名的私有字段冲突。 */
+  appContext(): common.Context {
+    if (this.context === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.context;
+  }
+
+  /** .capsule 导入器。首页的"导入"按钮用它。 */
+  capsuleImporter(): CapsuleImporter {
+    if (this.importer === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.importer;
+  }
+
+  /** localStorage 的存储层。AppRunner 要用它的同步 dump 来做种子注入。 */
+  localStorage(): LocalStorageApi {
+    if (this.localStore === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.localStore;
+  }
+
+  /** 为某个应用造一个桥接实例。appId 是唯一可信来源，H5 无法覆盖。 */
+  makeBridge(appId: string): CapsuleBridge {
+    if (this.collections === null || this.assets === null || this.meta === null ||
+      this.localStore === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return new CapsuleBridge(appId, this.rdb, this.collections, this.assets,
+      this.meta, this.localStore);
+  }
+}

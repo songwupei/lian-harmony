@@ -1,0 +1,10 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "lian",
+  "version": "1.0.0",
+  "description": "奁 · 单文件 HTML 应用容器（HarmonyOS）",
+  "main": "",
+  "author": "songwupei",
+  "license": "MIT",
+  "dependencies": {}
+}

@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="capsule-api-version" content="1">
+<title>示例 · 清单</title>
+<link rel="stylesheet" href="/v1/design-system.css">
+<style>
+  .done .title { text-decoration: line-through; color: var(--lian-text-3); }
+  .bar { height: 3px; background: var(--lian-accent); width: 0; transition: width .2s; }
+  #diag { font-family: var(--lian-font-mono); font-size: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+
+<div class="appbar">
+  <h1>清单</h1>
+  <span class="spacer"></span>
+  <span class="tag" id="where">连接中…</span>
+</div>
+
+<div class="page">
+  <div class="stack">
+    <div class="row">
+      <input class="input grow" id="newTitle" placeholder="要做点什么？" autocomplete="off">
+      <button class="btn primary" id="addBtn">添加</button>
+    </div>
+    <div class="row">
+      <input class="input grow" id="newPriority" type="number" placeholder="优先级（数字，测 $gte）">
+    </div>
+  </div>
+
+  <div class="list" id="list" style="margin-top:16px"></div>
+
+  <div class="empty" id="empty" hidden>
+    <div class="big">☐</div>
+    <div>还没有条目</div>
+  </div>
+
+  <div class="card" style="margin-top:20px">
+    <h3>容器自检</h3>
+    <div class="faint" style="margin-bottom:8px">json_extract 是否可用是整套存储方案的命门，装机后第一件事就该看这里。</div>
+    <div id="diag">检测中…</div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <h3>按优先级筛选（验证 $gte 类型正确性）</h3>
+    <div class="row" style="margin-top:8px">
+      <input class="input grow" id="minP" type="number" value="3">
+      <button class="btn" id="filterBtn">筛选 ≥</button>
+      <button class="btn ghost" id="clearBtn">全部</button>
+    </div>
+    <div class="faint" id="filterInfo" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<button class="fab" id="fab">+</button>
+
+<script>
+(function () {
+  'use strict';
+
+  var HAS_CAPSULE = !!(window.capsule && window.capsule.collection);
+  var LS_KEY = 'demo.items';
+
+  /**
+   * 存储适配层。
+   *
+   * 奁里用 collection；浏览器里降级到 localStorage。这样同一个 HTML 文件
+   * 不装奁也能开发调试（文档 §2.2）。降级路径没有查询能力，所以只在
+   * 需要时全量读出来在内存里过滤。
+   */
+  var Store = HAS_CAPSULE ? {
+    kind: 'capsule',
+    insert: function (doc) { return window.capsule.collection('items').insert(doc); },
+    all: function () {
+      return window.capsule.collection('items').find({}, { sort: { createdAt: -1 } });
+    },
+    wherePriorityAtLeast: function (n) {
+      return window.capsule.collection('items')
+        .find({ priority: { $gte: n } }, { sort: { createdAt: -1 } });
+    },
+    // 故意用字符串值混入，测的是"数字和字符串共存时比较是否仍然正确"
+    addText: function (text, priority) {
+      return window.capsule.collection('items').insert({
+        title: text, priority: priority, done: false,
+        createdAt: new Date().toISOString()
+      });
+    },
+    addTextual: function (text) {
+      return window.capsule.collection('items').insert({
+        title: text, priority: '高', done: false,
+        createdAt: new Date().toISOString()
+      });
+    },
+    toggle: function (id) {
+      return window.capsule.collection('items').findOne({ _id: id }).then(function (rec) {
+        return window.capsule.collection('items')
+          .update({ _id: id }, { done: !rec.done });
+      });
+    },
+    remove: function (id) {
+      return window.capsule.collection('items').delete({ _id: id });
+    },
+    count: function () { return window.capsule.collection('items').count(); },
+    countDeleted: function () {
+      return window.capsule.collection('items').count({ includeDeleted: true });
+    },
+    raw: function (q, opts) { return window.capsule.collection('items').find(q, opts); }
+  } : {
+    kind: 'localStorage',
+    _read: function () { try { return JSON.parse(localStorage.getItem(LS_KEY) || '[]'); } catch (e) { return []; } },
+    _write: function (a) { localStorage.setItem(LS_KEY, JSON.stringify(a)); },
+    insert: function (doc) {
+      var a = this._read();
+      doc._id = 'ls_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      a.unshift(doc);
+      this._write(a);
+      return Promise.resolve(doc._id);
+    },
+    all: function () { return Promise.resolve(this._read()); },
+    wherePriorityAtLeast: function (n) {
+      return Promise.resolve(this._read().filter(function (x) {
+        return typeof x.priority === 'number' && x.priority >= n;
+      }));
+    },
+    addText: function (t, p) { return this.insert({ title: t, priority: p, done: false, createdAt: new Date().toISOString() }); },
+    addTextual: function (t) { return this.insert({ title: t, priority: '高', done: false, createdAt: new Date().toISOString() }); },
+    toggle: function (id) {
+      var a = this._read();
+      for (var i = 0; i < a.length; i++) { if (a[i]._id === id) { a[i].done = !a[i].done; } }
+      this._write(a);
+      return Promise.resolve(1);
+    },
+    remove: function (id) {
+      this._write(this._read().filter(function (x) { return x._id !== id; }));
+      return Promise.resolve(1);
+    },
+    count: function () { return Promise.resolve(this._read().length); },
+    countDeleted: function () { return Promise.resolve(this._read().length); },
+    raw: function (q) {
+      var a = this._read();
+      if (q && q.priority && typeof q.priority.$gte === 'number') {
+        a = a.filter(function (x) {
+          return typeof x.priority === 'number' && x.priority >= q.priority.$gte;
+        });
+      }
+      return Promise.resolve(a);
+    }
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function toast(msg) {
+    var t = $('toast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'toast';
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast._h);
+    toast._h = setTimeout(function () { t.classList.remove('show'); }, 2200);
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function render(items) {
+    var list = $('list');
+    var empty = $('empty');
+    list.innerHTML = '';
+    if (!items || items.length === 0) {
+      empty.hidden = false;
+      return;
+    }
+    empty.hidden = true;
+    items.forEach(function (it) {
+      var row = document.createElement('div');
+      row.className = 'item' + (it.done ? ' done' : '');
+      var pLabel = it.priority === undefined || it.priority === null || it.priority === ''
+        ? '' : '<span class="tag muted">P' + esc(it.priority) + '</span>';
+      row.innerHTML =
+        '<div class="grow">' +
+          '<div class="title">' + esc(it.title) + '</div>' +
+          '<div class="faint mono">' + esc(it._id) + '</div>' +
+        '</div>' + pLabel +
+        '<button class="btn icon" data-act="toggle" title="完成">' + (it.done ? '↺' : '✓') + '</button>' +
+        '<button class="btn icon danger" data-act="del" title="删除">✕</button>';
+      row.querySelector('[data-act="toggle"]').onclick = function () {
+        Store.toggle(it._id).then(load).catch(fail);
+      };
+      row.querySelector('[data-act="del"]').onclick = function () {
+        if (!confirm('删除「' + it.title + '」？\n（软删除：数据行会保留，可恢复）')) { return; }
+        Store.remove(it._id).then(load).catch(fail);
+      };
+      list.appendChild(row);
+    });
+  }
+
+  function fail(err) {
+    console.error(err);
+    toast('出错：' + (err && err.message ? err.message : err));
+  }
+
+  function load() {
+    return Store.all().then(render).catch(fail);
+  }
+
+  function loadFiltered() {
+    var n = Number($('minP').value);
+    if (!(n === n)) { toast('请输入数字'); return; }
+    return Store.wherePriorityAtLeast(n).then(function (items) {
+      render(items);
+      var mixed = '';
+      if (Store.kind === 'capsule') {
+        mixed = '\n（表里同时存在数字和字符串两种 priority，比较仍按类型正确进行）';
+      }
+      $('filterInfo').textContent = 'priority ≥ ' + n + ' 共 ' + items.length + ' 条' + mixed;
+    }).catch(fail);
+  }
+
+  function add() {
+    var t = $('newTitle').value.trim();
+    if (!t) { toast('请输入内容'); return; }
+    var raw = $('newPriority').value.trim();
+    var p = raw === '' ? undefined : Number(raw);
+    var doAdd = (p === undefined || p !== p)
+      ? Store.addTextual(t)
+      : Store.addText(t, p);
+    $('newTitle').value = '';
+    $('newPriority').value = '';
+    doAdd.then(load).catch(fail);
+  }
+
+  /**
+   * localStorage 镜像探针。
+   *
+   * 容器会把 window.localStorage 换成走 RDB 的实现，让老一代应用（那些不调
+   * window.capsule、只用 localStorage 的 .capsule 应用）零改动就能持久化。
+   * 这里每次打开把计数 +1，重启后计数应该接着涨 —— 而不是从 1 重来。
+   */
+  function lsProbe() {
+    try {
+      var n = parseInt(localStorage.getItem('probe_count') || '0', 10) + 1;
+      localStorage.setItem('probe_count', String(n));
+      // 立刻回读：镜像的实现是内存副本 + 异步落盘，回读必须拿到刚写的值
+      var back = localStorage.getItem('probe_count');
+      var total = localStorage.length;
+      return 'localStorage 镜像: 第 ' + back + ' 次打开（共 ' + total + ' 个键）' +
+        (String(n) === String(back) ? '' : ' ← 回读不一致！');
+    } catch (e) {
+      return 'localStorage 不可用: ' + e.message;
+    }
+  }
+
+  function runDiagnostics() {
+    if (!HAS_CAPSULE) {
+      $('diag').textContent = '浏览器降级模式（localStorage）—— 没有容器能力可测';
+      return;
+    }
+    window.capsule.diagnostics().then(function (d) {
+      var lines = d.checks.map(function (c) { return c; });
+      lines.push(lsProbe());
+      $('diag').textContent = lines.join('\n');
+    }).catch(function (e) {
+      $('diag').textContent = '自检失败：' + e.message;
+    });
+  }
+
+  // —— 启动 ——
+  $('where').textContent = HAS_CAPSULE ? '奁容器' : '浏览器降级';
+  $('where').className = 'tag' + (HAS_CAPSULE ? '' : ' muted');
+  $('addBtn').onclick = add;
+  $('fab').onclick = function () { $('newTitle').focus(); };
+  $('newTitle').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { add(); }
+  });
+  $('filterBtn').onclick = loadFiltered;
+  $('clearBtn').onclick = function () { $('filterInfo').textContent = ''; load(); };
+
+  runDiagnostics();
+  load();
+
+  // 暴露给容器做端到端断言用
+  window.__demo = { Store: Store, load: load, count: function () { return Store.count(); },
+    countDeleted: function () { return Store.countDeleted(); } };
+})();
+</script>
+</body>
+</html>

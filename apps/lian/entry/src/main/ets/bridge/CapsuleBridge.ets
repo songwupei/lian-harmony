@@ -1,0 +1,278 @@
+import { relationalStore } from '@kit.ArkData';
+import { RdbManager } from '../db/RdbManager';
+import { errMessage, ok } from './Payload';
+import { CollectionApi } from './CollectionApi';
+import { AssetApi } from './AssetApi';
+import { MetaApi } from './MetaApi';
+import { LocalStorageApi } from './LocalStorageApi';
+
+/**
+ * 结果送达函数：由宿主注入，负责把结果送回 H5。
+ * 签名是 (回调 ID, JSON 文本)，宿主实现里用 controller.runJavaScript 调用页面的
+ * `window.__capsuleDeliver(id, json)`。
+ */
+export type Delivery = (callbackId: string, json: string) => void;
+
+/**
+ * 注入到 H5 的桥接对象，全局名 `capsuleBridge`。
+ *
+ * ## 为什么是"同步方法 + 回调"而不是 async/await
+ *
+ * 最初按文档 §3.2 写成 `async method(payload): Promise<string>` 并登记进
+ * `asyncMethodList`。真机实测（Mate 60 Pro / API 26）**完全不工作**：
+ *
+ *   对照实验 —— 同一个对象、同一个注册时机、同一个页面：
+ *     ping()       → 'pong' (string)     ← 同步方法，值正确送达
+ *     pingAsync()  → 0      (number)     ← 异步方法，Promise 被丢弃，返回了个 0
+ *
+ * 也就是说 ArkWeb 的 asyncMethodList 在这个版本上既不返回 Promise、也不
+ * 返回方法的结果，而是给一个状态码。文档里只有一句 "The async method of the
+ * application side JavaScript object participating in the registration."，
+ * 没有说明返回值语义。
+ *
+ * 所以改成不依赖这个机制：**所有方法都是同步的**，调用的瞬间就把活派下去、
+ * 立刻返回，结果算完再通过 `runJavaScript` 主动送回页面。JS 侧用回调 ID
+ * 把 Promise 兑现起来。这条路径只用到 `methodList` + `runJavaScript`，
+ * 两者在实测中都可靠。
+ *
+ * 附带的好处：不再需要在 methodList / asyncMethodList 之间挑选，所有方法
+ * 走同一条路，少一类"登记错列表就静默失效"的坑。
+ */
+export class CapsuleBridge {
+  private appId: string;
+  private collections: CollectionApi;
+  private assets: AssetApi;
+  private meta: MetaApi;
+  private localStore: LocalStorageApi;
+  private db: RdbManager;
+  /** 宿主注入。默认丢弃，避免未接线时抛异常掩盖真正的错误。 */
+  private delivery: Delivery = (_id: string, _json: string): void => {};
+
+  constructor(appId: string, db: RdbManager, collections: CollectionApi,
+    assets: AssetApi, meta: MetaApi, localStore: LocalStorageApi) {
+    this.appId = appId;
+    this.db = db;
+    this.collections = collections;
+    this.assets = assets;
+    this.meta = meta;
+    this.localStore = localStore;
+  }
+
+  /** 由 AppRunner 在注册前调用，接上回传通道。 */
+  setDelivery(fn: Delivery): void {
+    this.delivery = fn;
+  }
+
+  /**
+   * 统一的派发：跑 Promise，把结果或错误送到回调 ID。
+   *
+   * 各 Api 已经自己把异常转成 `{ok:false,...}` 信封了，这里再兜一层是防
+   * 它们本身出意外（比如构造参数不合法直接抛）—— 那种情况下回调永远不来，
+   * H5 侧只能等到超时，排查起来很痛苦。
+   */
+  private dispatch(callbackId: string, task: Promise<string>): void {
+    task.then((result: string) => {
+      this.delivery(callbackId, result);
+    }).catch((err: Object) => {
+      this.delivery(callbackId,
+        `{"ok":false,"error":"bridge_error","message":${JSON.stringify(errMessage(err))}}`);
+    });
+  }
+
+  // ---------- collection ----------
+
+  collectionInsert(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.collections.insert(this.appId, payload));
+  }
+
+  collectionFind(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.collections.find(this.appId, payload));
+  }
+
+  collectionFindOne(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.collections.findOne(this.appId, payload));
+  }
+
+  collectionUpdate(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.collections.update(this.appId, payload));
+  }
+
+  collectionDelete(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.collections.remove(this.appId, payload));
+  }
+
+  collectionCount(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.collections.count(this.appId, payload));
+  }
+
+  // ---------- assets ----------
+
+  assetAdd(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.assets.add(this.appId, payload));
+  }
+
+  assetList(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.assets.list(this.appId, payload));
+  }
+
+  assetDelete(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.assets.remove(this.appId, payload));
+  }
+
+  assetDeleteAll(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.assets.deleteAll(this.appId, payload));
+  }
+
+  // ---------- localStorage 镜像 ----------
+
+  /**
+   * 这三个是给老一代应用用的：垫片把 window.localStorage 换成走容器之后，
+   * 写入要通过它们落到 RDB。读取不走桥接 —— 种子在服务端渲染时就同步注入了。
+   */
+  lsSet(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.localStore.set(this.appId, payload));
+  }
+
+  lsRemove(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.localStore.remove(this.appId, payload));
+  }
+
+  lsClear(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.localStore.clear(this.appId));
+  }
+
+  // ---------- meta ----------
+
+  metaGet(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.meta.get(this.appId, payload));
+  }
+
+  metaSet(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.meta.set(this.appId, payload));
+  }
+
+  metaRemove(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.meta.remove(this.appId, payload));
+  }
+
+  // ---------- 诊断 ----------
+
+  /** 基础信息，垫片用它填 window.capsule.info。是同步的，不需要回调。 */
+  infoSync(): string {
+    return ok(JSON.stringify({ appId: this.appId, apiVersion: 1 }));
+  }
+
+  /**
+   * 跑一遍 SQLite 能力自检。
+   *
+   * json_extract 是否可用是整套存储方案的命门 —— 它属于 SQLite 的 JSON1 扩展，
+   * 需要在编译期开启，SDK 的 .d.ts 里查不到，只能在真机上问。这个探针就是为了
+   * 在装机第一分钟就把答案拿到，而不是等到业务逻辑莫名其妙出错。
+   */
+  diagnostics(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.runDiagnostics());
+  }
+
+  private async runDiagnostics(): Promise<string> {
+    const checks: string[] = [];
+    const store: relationalStore.RdbStore = this.db.require();
+
+    checks.push(await this.check(store, 'json_extract',
+      `SELECT json_extract('{"a":1}','$.a') AS v`, (rs: relationalStore.ResultSet): string => {
+        const v: number = rs.getLong(rs.getColumnIndex('v'));
+        return v === 1 ? 'ok(1)' : `意外: ${v}`;
+      }));
+
+    // 类型保真：数字必须排在字符串前面，否则数值比较会静默把字符串算进去
+    checks.push(await this.check(store, 'json 类型保真',
+      `SELECT (json_extract('{"n":3}','$.n') < json_extract('{"s":"高"}','$.s')) AS v`,
+      (rs: relationalStore.ResultSet): string => {
+        return rs.getLong(rs.getColumnIndex('v')) === 1
+          ? 'ok(数字<字符串)' : '失败: 比较结果与 SQLite 类型序不符';
+      }));
+
+    checks.push(await this.check(store, 'json_patch',
+      `SELECT json_extract(json_patch('{"a":1}','{"b":2}'),'$.b') AS v`,
+      (rs: relationalStore.ResultSet): string => {
+        return rs.getLong(rs.getColumnIndex('v')) === 2 ? 'ok' : '失败';
+      }));
+
+    checks.push(await this.check(store, 'changes()',
+      `SELECT changes() AS v`, (rs: relationalStore.ResultSet): string => {
+        rs.getLong(rs.getColumnIndex('v'));
+        return 'ok';
+      }));
+
+    return ok(JSON.stringify({ appId: this.appId, checks: checks }));
+  }
+
+  private async check(store: relationalStore.RdbStore, name: string, sql: string,
+    read: (rs: relationalStore.ResultSet) => string): Promise<string> {
+    try {
+      const rs: relationalStore.ResultSet = await store.querySql(sql);
+      try {
+        if (!rs.goToNextRow()) {
+          return `${name}: 无结果`;
+        }
+        return `${name}: ${read(rs)}`;
+      } finally {
+        rs.close();
+      }
+    } catch (err) {
+      return `${name}: 不可用 — ${errMessage(err)}`;
+    }
+  }
+
+  // ---------- 尚未实现的模块 ----------
+
+  /**
+   * 同步与 peer 通信属后续阶段（见计划「不在本次范围」）。
+   * 这里明确报错而不是返回空值 —— 应用能立刻知道是容器不支持，
+   * 而不是以为自己拿到了一份空数据。
+   */
+  private notImplemented(callbackId: string, what: string): void {
+    this.delivery(callbackId, `{"ok":false,"error":"not_implemented",` +
+      `"message":${JSON.stringify(what + ' 尚未实现（当前版本只提供 collection / assets / meta）')}}`);
+  }
+
+  syncIsConfigured(_payload: string, callbackId: string): void {
+    this.notImplemented(callbackId, 'sync.isConfigured');
+  }
+
+  syncExport(_payload: string, callbackId: string): void {
+    this.notImplemented(callbackId, 'sync.export');
+  }
+
+  syncList(_payload: string, callbackId: string): void {
+    this.notImplemented(callbackId, 'sync.listRemote');
+  }
+
+  syncImport(_payload: string, callbackId: string): void {
+    this.notImplemented(callbackId, 'sync.import');
+  }
+
+  peerSend(_payload: string, callbackId: string): void {
+    this.notImplemented(callbackId, 'peer.send');
+  }
+}
+
+/**
+ * 登记给 registerJavaScriptProxy 的**同步**方法名。
+ *
+ * 全部走 methodList，`asyncMethodList` 保持为空 —— 原因见类注释：
+ * 实测 asyncMethodList 在这台设备上不作数（异步方法返回 0 而不是结果）。
+ * 方法签名统一是 `(payloadJson: string, callbackId: string) => void`，
+ * 唯一的例外是 infoSync（无参、直接返回）。
+ */
+export const BRIDGE_SYNC_METHODS: string[] = [
+  'collectionInsert', 'collectionFind', 'collectionFindOne',
+  'collectionUpdate', 'collectionDelete', 'collectionCount',
+  'assetAdd', 'assetList', 'assetDelete', 'assetDeleteAll',
+  'metaGet', 'metaSet', 'metaRemove',
+  'lsSet', 'lsRemove', 'lsClear',
+  'infoSync', 'diagnostics',
+  'syncIsConfigured', 'syncExport', 'syncList', 'syncImport', 'peerSend'
+];
+
+/** 故意留空。见上面的说明。 */
+export const BRIDGE_ASYNC_METHODS: string[] = [];

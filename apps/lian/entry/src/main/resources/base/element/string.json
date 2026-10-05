@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "奁 · 单文件 HTML 应用容器"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "奁"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "奁"
+    },
+    {
+      "name": "permission_internet_reason",
+      "value": "用于后续从应用市场拉取索引、以及同步到网盘"
+    }
+  ]
+}

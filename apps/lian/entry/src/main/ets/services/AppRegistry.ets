@@ -1,0 +1,224 @@
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
+import { common } from '@kit.AbilityKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+
+const TAG: string = 'AppRegistry';
+
+/** 每个应用根目录下的 manifest.json（§9 的 .lian 解包后留下的那份）。 */
+const MANIFEST: string = 'manifest.json';
+
+export interface AppManifest {
+  appId: string;
+  name: string;
+  version: string;
+  entry: string;
+  description: string;
+}
+
+function versionOfJson(text: string): string | null {
+  try {
+    const o: Record<string, Object> = JSON.parse(text) as Record<string, Object>;
+    const v: Object = o['version'];
+    return typeof v === 'string' ? v as string : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+/** 版本号比较。按点分段，缺位当 0；只认数字段，遇到非数字就当 0。 */
+function compareVersion(a: string, b: string): number {
+  const pa: string[] = a.split('.');
+  const pb: string[] = b.split('.');
+  const n: number = Math.max(pa.length, pb.length);
+  for (let i = 0; i < n; i++) {
+    const va: number = i < pa.length ? (parseInt(pa[i], 10) || 0) : 0;
+    const vb: number = i < pb.length ? (parseInt(pb[i], 10) || 0) : 0;
+    if (va !== vb) {
+      return va > vb ? 1 : -1;
+    }
+  }
+  return 0;
+}
+
+/** 目录里没写 manifest 时的兜底值。 */
+function fallbackManifest(appId: string): AppManifest {
+  return {
+    appId: appId,
+    name: appId,
+    version: '0.0.0',
+    entry: 'index.html',
+    description: ''
+  };
+}
+
+/**
+ * 应用仓库：扫描沙箱里已安装的应用，并在首次运行时把随包的示例铺进去。
+ *
+ * 目录约定（§7.1）：代码放 `filesDir/apps/{appId}/`，更新应用只动这里。
+ * 数据在 databases/ 和 assets/，两者永不随更新删除 —— 这是"代码与数据分离"
+ * 这条决策的落点。
+ */
+export class AppRegistry {
+  private context: common.Context;
+  private filesDir: string;
+  private cache: AppManifest[] | null = null;
+
+  constructor(context: common.Context) {
+    this.context = context;
+    this.filesDir = context.filesDir;
+  }
+
+  private appsDir(): string {
+    return `${this.filesDir}/apps`;
+  }
+
+  appDirOf(appId: string): string {
+    return `${this.appsDir()}/${appId}`;
+  }
+
+  /**
+   * 把随包的 rawfile/apps/** 铺到 filesDir/apps/**。
+   *
+   * 只在**目标不存在**或**随包版本更新**时才复制。数据在 databases/ 和
+   * assets/ 里，重铺 apps/ 不会碰到它们 —— 这正是"代码与数据分离"那条
+   * 决策的兑现点。
+   *
+   * 版本比较是必须的：没有它的话，改了内置应用重新装机也不会生效
+   * （目标已存在就跳过），调试时会得到一个"代码明明改了却没变化"的假象。
+   */
+  async seedBuiltins(): Promise<void> {
+    const root: string = this.appsDir();
+    if (!fs.accessSync(root)) {
+      fs.mkdirSync(root, true);
+    }
+    try {
+      const top: string[] = await this.context.resourceManager.getRawFileList('apps');
+      for (let i = 0; i < top.length; i++) {
+        const appId: string = top[i];
+        const dest: string = `${root}/${appId}`;
+        if (fs.accessSync(dest)) {
+          const installed: string | null = this.readManifestVersion(dest);
+          const bundled: string | null = await this.readRawVersion(appId);
+          if (installed !== null && bundled !== null && compareVersion(bundled, installed) <= 0) {
+            continue;   // 已装的不比随包的旧，保持不动
+          }
+          hilog.info(0x0000, TAG, '内置应用有更新，重铺: %{public}s (%{public}s → %{public}s)',
+            appId, installed, bundled);
+        }
+        await this.copyRawTree(`apps/${appId}`, dest);
+        hilog.info(0x0000, TAG, '内置应用已安装: %{public}s', appId);
+      }
+    } catch (err) {
+      hilog.error(0x0000, TAG, '铺内置应用失败: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  private readManifestVersion(dir: string): string | null {
+    return this.versionOfFile(`${dir}/${MANIFEST}`);
+  }
+
+  private async readRawVersion(appId: string): Promise<string | null> {
+    try {
+      const bytes: Uint8Array = await this.context.resourceManager
+        .getRawFileContent(`apps/${appId}/${MANIFEST}`);
+      const text: string = new util.TextDecoder().decodeToString(bytes);
+      return versionOfJson(text);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  private versionOfFile(path: string): string | null {
+    try {
+      return versionOfJson(fs.readTextSync(path));
+    } catch (err) {
+      return null;
+    }
+  }
+
+  /**
+   * 递归复制 rawfile 下的一棵子树。
+   *
+   * getRawFileList 只给名字，不区分文件和目录。这里用"能不能当文件读出来"
+   * 来判断 —— 读成功是文件，抛异常就按目录处理再递归。
+   */
+  private async copyRawTree(relSrc: string, absDest: string): Promise<void> {
+    if (!fs.accessSync(absDest)) {
+      fs.mkdirSync(absDest, true);
+    }
+    const names: string[] = await this.context.resourceManager.getRawFileList(relSrc);
+    for (let i = 0; i < names.length; i++) {
+      const name: string = names[i];
+      const childSrc: string = `${relSrc}/${name}`;
+      const childDest: string = `${absDest}/${name}`;
+      let content: Uint8Array | null = null;
+      try {
+        content = await this.context.resourceManager.getRawFileContent(childSrc);
+      } catch (err) {
+        content = null;   // 不是文件 → 当成目录
+      }
+      if (content !== null) {
+        const ab: ArrayBuffer = content.buffer.slice(
+          content.byteOffset, content.byteOffset + content.byteLength);
+        const f = fs.openSync(childDest,
+          fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+        try {
+          fs.writeSync(f.fd, ab);
+        } finally {
+          fs.closeSync(f);
+        }
+      } else {
+        await this.copyRawTree(childSrc, childDest);
+      }
+    }
+  }
+
+  /** 扫描已安装的应用。manifest 读不出来就跳过 —— 半个应用不该出现在列表里。 */
+  scan(): AppManifest[] {
+    const dir: string = this.appsDir();
+    if (!fs.accessSync(dir)) {
+      return [];
+    }
+    const found: AppManifest[] = [];
+    const names: string[] = fs.listFileSync(dir);
+    for (let i = 0; i < names.length; i++) {
+      const appId: string = names[i];
+      if (appId.startsWith('_')) {
+        continue;   // 下划线开头是容器内部目录（更新中转、备份），不是应用
+      }
+      const m: AppManifest | null = this.readManifest(appId);
+      if (m !== null) {
+        found.push(m);
+      }
+    }
+    found.sort((a: AppManifest, b: AppManifest): number => a.name.localeCompare(b.name));
+    this.cache = found;
+    return found;
+  }
+
+  readManifest(appId: string): AppManifest | null {
+    const path: string = `${this.appDirOf(appId)}/${MANIFEST}`;
+    if (!fs.accessSync(path)) {
+      hilog.warn(0x0000, TAG, '缺少 manifest.json，跳过: %{public}s', appId);
+      return null;
+    }
+    try {
+      const raw: string = fs.readTextSync(path);
+      const o: Record<string, Object> = JSON.parse(raw) as Record<string, Object>;
+      const entry: Object = o['entry'];
+      const base: AppManifest = fallbackManifest(appId);
+      return {
+        appId: appId,
+        name: typeof o['name'] === 'string' ? o['name'] as string : base.name,
+        version: typeof o['version'] === 'string' ? o['version'] as string : base.version,
+        entry: typeof entry === 'string' ? entry as string : base.entry,
+        description: typeof o['description'] === 'string' ? o['description'] as string : ''
+      };
+    } catch (err) {
+      hilog.error(0x0000, TAG, 'manifest 解析失败 %{public}s: %{public}s',
+        appId, JSON.stringify(err));
+      return null;
+    }
+  }
+}

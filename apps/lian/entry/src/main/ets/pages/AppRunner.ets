@@ -1,0 +1,386 @@
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
+import { webview } from '@kit.ArkWeb';
+import { promptAction, router } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { CapsuleBridge, BRIDGE_ASYNC_METHODS, BRIDGE_SYNC_METHODS } from '../bridge/CapsuleBridge';
+import { LianHost } from '../services/LianHost';
+import { appEntryUrl } from '../web/LianScheme';
+import { mimeOf, RouteKind, RouteResult, routeLianUrl, isEntryDocument } from '../web/SchemeRouter';
+import { injectShim } from '../web/ShimInjector';
+
+const TAG: string = 'AppRunner';
+
+/** 这些类型按文本读，其余按二进制读。 */
+function isTextMime(mime: string): boolean {
+  return mime.startsWith('text/') || mime === 'application/javascript' ||
+    mime === 'application/json' || mime === 'image/svg+xml';
+}
+
+/**
+ * 运行一个单文件 HTML 应用。
+ *
+ * 三件事必须同时成立，应用才能跑起来：
+ *  1. Web 组件声明期就挂上 .javaScriptProxy —— 保证 window.capsuleBridge 在
+ *     应用第一行脚本执行前就存在（用 registerJavaScriptProxy 会晚一整轮加载）
+ *  2. onInterceptRequest 接管 lian:// —— 应用的全部资源（页面、样式、资产）都
+ *     从这里出去，应用没有别的读文件途径
+ *  3. 入口 HTML 在响应体里注入垫片 —— 见 ShimInjector 的注释
+ */
+@Entry
+@Component
+struct AppRunner {
+  @State appId: string = '';
+  @State appName: string = '';
+  @State entry: string = 'index.html';
+  @State loadError: string = '';
+  private controller: webview.WebviewController = new webview.WebviewController();
+  /**
+   * 桥接实例。**必须持有强引用**。
+   *
+   * ArkWeb 对注册进去的对象只持弱引用：一旦 ArkTS 侧不再有强引用指向它，
+   * 原生代理就会被回收，之后每次 JS 调用都报
+   * `native proxy object not found, name:capsuleBridge`。
+   *
+   * 所以这里既不能临时构造、也不能做强转 —— `this.bridge as Object` 会产生一个
+   * 立刻失去引用的包装对象，正是这个坑。传进去的必须是这个字段本身。
+   */
+  private bridge: CapsuleBridge | null = null;
+  private ready: boolean = false;
+  /** 标记是否已经完成一次"注册后的重新加载"，避免 onControllerAttached 重复触发时反复刷新。 */
+  private reloadedAfterRegister: boolean = false;
+
+  aboutToAppear(): void {
+    const raw: Object | undefined = router.getParams() as Record<string, Object>;
+    const params: Record<string, Object> | null =
+      (raw === undefined || raw === null) ? null : raw as Record<string, Object>;
+    if (params === null) {
+      this.loadError = '缺少 appId 参数';
+      return;
+    }
+    const id: Object | undefined = params['appId'];
+    if (typeof id !== 'string' || (id as string).length === 0) {
+      this.loadError = '缺少 appId 参数';
+      return;
+    }
+    this.appId = id as string;
+    this.appName = typeof params['name'] === 'string' ? params['name'] as string : this.appId;
+
+    const manifest = LianHost.get().registry().readManifest(this.appId);
+    if (manifest === null) {
+      this.loadError = `应用不存在或 manifest 损坏: ${this.appId}`;
+      return;
+    }
+    this.entry = manifest.entry;
+    // appId 由宿主从参数取，桥接实例也因此被钉死在这个应用上 ——
+    // H5 无论怎么构造 URL 都读不到别的应用的数据。
+    this.bridge = LianHost.get().makeBridge(this.appId);
+    this.ready = true;
+  }
+
+  aboutToDisappear(): void {
+    // 页面关闭前落盘，避免最后几次写操作随页面一起消失
+    LianHost.get().batcher().flush().catch((err: BusinessError) => {
+      hilog.error(0x0000, TAG, '离开应用前 flush 失败: %{public}s', JSON.stringify(err));
+    });
+    // SDK 明确要求 registerJavaScriptProxy 与释放接口配对，
+    // 否则 ArkWeb 持有的那份引用不会释放。
+    // 方法名是 deleteJavaScriptRegister（不是 deleteJavaScriptProxy）。
+    try {
+      this.controller.deleteJavaScriptRegister('capsuleBridge');
+    } catch (err) {
+      hilog.warn(0x0000, TAG, '注销桥接失败（可能尚未注册）: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  /**
+   * 取桥接实例，顺带做非空收窄。
+   *
+   * 不能在 build() 里写局部变量，也不指望 ArkTS 对 this.bridge 做跨字段收窄，
+   * 所以统一从这里拿 —— 拿不到就是真的没准备好，抛出来比传个半成品强。
+   */
+  private requireBridge(): CapsuleBridge {
+    if (this.bridge === null) {
+      throw new Error('桥接尚未就绪');
+    }
+    return this.bridge;
+  }
+
+  /**
+   * Web 宿主。
+   *
+   * 抽成 @Builder 而不是写在 build() 里，是为了让 bridge 以**方法参数**的形式
+   * 传进来 —— 参数类型是非空的 CapsuleBridge，也就不需要在调用点多做一次类型
+   * 转换，从根上避免"强转产生临时对象被回收"那个坑。
+   */
+  @Builder
+  appWebView(bridge: CapsuleBridge) {
+    /**
+     * 初始地址必须是 about:blank —— 这是整个注入方案的关键。
+     *
+     * `registerJavaScriptProxy` **只对"下一次加载"的页面生效**。ArkWeb 的组件
+     * 初始化和页面加载是并行的，注册不阻塞加载；页面解析可能在微秒级完成，
+     * 注入慢于加载，H5 首段脚本调用时对象还不存在。
+     *
+     * 真机实测（Mate 60 Pro / API 26）三种写法的结果：
+     *  1. `.javaScriptProxy()` 属性 + 直接加载真实页 —— JS 上 20 个方法全在、
+     *     typeof 都是 function，但一调用原生侧报
+     *     `native proxy object not found, name:capsuleBridge`，返回 null。
+     *     对象只剩空壳，ArkWeb 没持有它。
+     *  2. `registerJavaScriptProxy` 放在 onControllerAttached 里、同时直接加载
+     *     真实页 —— 同样失败，因为这一次加载早于注册生效。
+     *  3. **本方案**：先 about:blank，在 onControllerAttached（控制器已绑定、
+     *     注册接口可用）里注册，注册完成后手动 loadUrl 真实地址。真实页面因此
+     *     是"注册之后的那一次加载"，H5 首行脚本就能拿到可用的桥接对象。
+     */
+    Web({ src: appEntryUrl(this.appId, this.entry), controller: this.controller })
+      .onControllerAttached(() => {
+        try {
+          // 接上回传通道：桥接方法算完之后，靠这条路径把结果送回页面。
+          // runJavaScript 执行的是页面里的全局函数 __capsuleDeliver（垫片提供）。
+          bridge.setDelivery((callbackId: string, json: string): void => {
+            // JSON.stringify 会把结果里的引号、换行等转义好，拼出来的是一段
+            // 合法的 JS 字符串字面量 —— 不能让裸 JSON 直接拼进脚本
+            const script: string =
+              `window.__capsuleDeliver(${JSON.stringify(callbackId)},${JSON.stringify(json)})`;
+            this.controller.runJavaScript(script).catch((err: BusinessError) => {
+              hilog.error(0x0000, TAG, '回传结果失败: %{public}s', JSON.stringify(err));
+            });
+          });
+          this.controller.registerJavaScriptProxy(
+            bridge, 'capsuleBridge', BRIDGE_SYNC_METHODS, BRIDGE_ASYNC_METHODS);
+          /**
+           * 注册完之后必须让页面再加载一次。
+           *
+           * `registerJavaScriptProxy` 只对**下一次加载**生效 —— 组件绑定
+           * 时那次初始加载早就跑在注册前面了。真机日志能看到初始加载时
+           * `RegisterArkJSfunction name : capsuleBridge` 已经打出、JS 侧
+           * 20 个方法也都在（typeof 都是 function），但一调用原生侧就报
+           * `native proxy object not found` —— 对象是在这次加载之后才被
+           * ArkWeb 持有的。
+           *
+           * 这里用 loadUrl 重新导航而不是把 src 设成 about:blank 再切回来：
+           * Web 的 src 是数据绑定的，ArkUI 在绑定时会把 src 值再应用一次，
+           * 那一下会盖掉 loadUrl 的结果 —— 试过，结果是白屏（日志里
+           * `LoadUrl url:lian://...` 后同一毫秒紧跟 `LoadUrl url:about:blank`）。
+           * 让 src 和目标地址一致，这个"再应用"就是无害的。
+           */
+          if (!this.reloadedAfterRegister) {
+            this.reloadedAfterRegister = true;
+            this.controller.loadUrl(appEntryUrl(this.appId, this.entry));
+            hilog.info(0x0000, TAG, '桥接已注册，重新加载以生效: %{public}s', this.appId);
+          }
+        } catch (err) {
+          hilog.error(0x0000, TAG, '桥接注册失败: %{public}s', JSON.stringify(err));
+        }
+      })
+      /**
+       * JS 对话框必须显式接管。
+       *
+       * 不注册这三个回调时，ArkWeb **静默丢弃** alert/confirm/prompt ——
+       * confirm() 直接返回 false、alert() 什么都不显示。真机上表现为：
+       * 应用弹的二次确认框根本没出现，用户点"删除"像是没反应（实测踩到）。
+       * 任何用原生对话框的应用都会中招。
+       *
+       * 回调返回 true 表示"应用自己处理了，不要走 ArkWeb 的默认对话框"，
+       * 由我们用 ArkUI 的原生弹窗接管 —— 这样外观和容器一致，也才谈得上
+       * 在确认框里做 §11.4 要求的破坏性操作二次确认。
+       */
+      .onAlert((event: OnAlertEvent): boolean => {
+        promptAction.showDialog({
+          title: '来自应用的消息',
+          message: event.message,
+          buttons: [{ text: '知道了', color: '#2F6FEB' }]
+        }).then(() => {
+          event.result.handleConfirm();
+        }).catch(() => {
+          event.result.handleConfirm();
+        });
+        return true;
+      })
+      .onConfirm((event: OnConfirmEvent): boolean => {
+        promptAction.showDialog({
+          message: event.message,
+          buttons: [
+            { text: '取消', color: '#6E6E73' },
+            { text: '确定', color: '#2F6FEB' }
+          ]
+        }).then((res: promptAction.ShowDialogSuccessResponse) => {
+          if (res.index === 1) {
+            event.result.handleConfirm();
+          } else {
+            event.result.handleCancel();
+          }
+        }).catch(() => {
+          // 弹窗失败按"取消"处理：破坏性操作宁可不做
+          event.result.handleCancel();
+        });
+        return true;
+      })
+      .onPrompt((event: OnPromptEvent): boolean => {
+        // 输入框还没做。明确取消而不是返回空串 —— 返回空串会让应用以为
+        // 用户提交了一个空值，比"用户取消"更糟。
+        hilog.warn(0x0000, TAG, '应用调用了 prompt()，容器暂未实现输入框，按取消处理');
+        promptAction.showDialog({
+          title: '暂不支持输入框',
+          message: `${event.message}\n\n（奁当前版本还不支持 prompt，这次操作已取消）`,
+          buttons: [{ text: '知道了', color: '#2F6FEB' }]
+        }).then(() => {
+          event.result.handleCancel();
+        }).catch(() => {
+          event.result.handleCancel();
+        });
+        return true;
+      })
+      // —— 接管 lian://
+      .onInterceptRequest((event: OnInterceptRequestEvent): WebResourceResponse | null => {
+        return this.serve(event);
+      })
+      .javaScriptAccess(true)
+      .domStorageAccess(true)     // 应用降级到 localStorage 时需要
+      .fileAccess(false)          // 不需要：所有文件都由 lian:// 出口
+      .imageAccess(true)
+      .onPageEnd(() => {
+        hilog.info(0x0000, TAG, '页面加载完成: %{public}s', this.appId);
+      })
+      .onErrorReceive((e: OnErrorReceiveEvent) => {
+        hilog.error(0x0000, TAG, '资源加载失败: %{public}s',
+          e.request ? e.request.getRequestUrl() : '?');
+      })
+      .width('100%')
+      .layoutWeight(1)
+  }
+
+  build() {
+    Column() {
+      // 顶栏：应用名 + 返回
+      Row() {
+        Text('‹ 返回')
+          .fontSize(16)
+          .fontColor('#2F6FEB')
+          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          .onClick(() => {
+            router.back();
+          })
+        Text(this.appName)
+          .fontSize(16)
+          .fontWeight(FontWeight.Medium)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+        Text('  ').width(60)
+      }
+      .width('100%')
+      .backgroundColor('#F5F5F7')
+
+      if (this.loadError.length > 0) {
+        Column() {
+          Text(this.loadError)
+            .fontSize(14)
+            .fontColor('#C0392B')
+            .padding(24)
+        }
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.ready) {
+        this.appWebView(this.requireBridge())
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /**
+   * lian:// 的唯一出口。
+   *
+   * 返回 null 表示"这次请求不归我管"，ArkWeb 会按常规继续加载 ——
+   * about:blank、data: 这类内部请求必须放行，全拦会白屏。
+   */
+  private serve(event: OnInterceptRequestEvent): WebResourceResponse | null {
+    const url: string = event.request.getRequestUrl();
+    if (!url.startsWith('lian://')) {
+      return null;
+    }
+
+    const route: RouteResult = routeLianUrl(url, LianHost.get().filesDir(), this.appId);
+    if (route.kind === RouteKind.REJECTED) {
+      hilog.warn(0x0000, TAG, '拒绝请求 %{public}s：%{public}s', url, route.reason);
+      return this.plainResponse(403, `403 ${route.reason}`);
+    }
+
+    try {
+      const mime: string = mimeOf(route.target);
+      if (route.kind === RouteKind.PLATFORM_FILE) {
+        return this.serveRawfile(route.target, mime);
+      }
+      // 入口页要注入垫片；其他文件原样发出
+      const wantShim: boolean =
+        route.kind === RouteKind.APP_FILE && isEntryDocument(url, this.entry);
+      return this.serveSandbox(route.target, mime, wantShim);
+    } catch (err) {
+      hilog.error(0x0000, TAG, '读取失败 %{public}s: %{public}s', url, JSON.stringify(err));
+      return this.plainResponse(404, '404 Not Found');
+    }
+  }
+
+  private serveSandbox(path: string, mime: string, withShim: boolean): WebResourceResponse {
+    const resp: WebResourceResponse = new WebResourceResponse();
+    resp.setResponseCode(fs.accessSync(path) ? 200 : 404);
+    resp.setResponseMimeType(mime);
+    if (withShim) {
+      const html: string = fs.readTextSync(path);
+      // localStorage 的影子副本必须在这里同步取出来一起注入 ——
+      // 异步读会晚一整轮，应用会先看到空的 localStorage（见 ShimInjector）
+      const lsSeed: string = LianHost.get().localStorage().dumpSync(this.appId);
+      resp.setResponseEncoding('utf-8');
+      resp.setResponseData(injectShim(html, lsSeed));
+    } else if (isTextMime(mime)) {
+      resp.setResponseEncoding('utf-8');
+      resp.setResponseData(fs.readTextSync(path));
+    } else {
+      resp.setResponseData(this.readBytes(path));
+    }
+    resp.setResponseIsReady(true);
+    return resp;
+  }
+
+  private serveRawfile(rel: string, mime: string): WebResourceResponse {
+    // rawfile 只能在构造响应时用同步接口读；这里用 getRawFileContentSync
+    const bytes: Uint8Array = LianHost.get().appContext().resourceManager
+      .getRawFileContentSync(rel);
+    const resp: WebResourceResponse = new WebResourceResponse();
+    resp.setResponseCode(200);
+    resp.setResponseMimeType(mime);
+    if (isTextMime(mime)) {
+      resp.setResponseEncoding('utf-8');
+      resp.setResponseData(new util.TextDecoder().decodeToString(bytes));
+    } else {
+      resp.setResponseData(bytes.buffer.slice(bytes.byteOffset,
+        bytes.byteOffset + bytes.byteLength));
+    }
+    resp.setResponseIsReady(true);
+    return resp;
+  }
+
+  private readBytes(path: string): ArrayBuffer {
+    const stat = fs.statSync(path);
+    const buf: ArrayBuffer = new ArrayBuffer(stat.size);
+    const f = fs.openSync(path, fs.OpenMode.READ_ONLY);
+    try {
+      fs.readSync(f.fd, buf);
+    } finally {
+      fs.closeSync(f);
+    }
+    return buf;
+  }
+
+  private plainResponse(code: number, body: string): WebResourceResponse {
+    const resp: WebResourceResponse = new WebResourceResponse();
+    resp.setResponseCode(code);
+    resp.setResponseMimeType('text/plain');
+    resp.setResponseEncoding('utf-8');
+    resp.setResponseData(body);
+    resp.setResponseIsReady(true);
+    return resp;
+  }
+}

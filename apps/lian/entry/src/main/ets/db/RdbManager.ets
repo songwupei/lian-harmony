@@ -1,0 +1,127 @@
+import { relationalStore } from '@kit.ArkData';
+import { common } from '@kit.AbilityKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+
+const TAG: string = 'RdbManager';
+const DB_NAME: string = 'lian.db';
+
+/** 所有应用的所有文档都存在这一张表里。 */
+export const DOC_RECORDS: string = 'doc_records';
+
+/** 资产元数据（二进制在文件系统里）。 */
+export const ASSETS_TABLE: string = 'lian_assets';
+
+/** 集合名：小写字母开头，小写字母/数字/下划线，最长 32。 */
+export const COLLECTION_NAME_RE: RegExp = /^[a-z][a-z0-9_]{0,31}$/;
+
+/**
+ * appId：反向域名风格（com.example.demo）。
+ * 只允许小写字母、数字、点、连字符。appId 只作为**绑定参数**进 SQL，
+ * 这条白名单是第二道防线。
+ */
+export const APP_ID_RE: RegExp = /^[a-z0-9][a-z0-9.-]{2,63}$/;
+
+/** 容器内部数据占用的集合名前缀，应用不能用。 */
+export const RESERVED_PREFIX: string = 'capsule_';
+
+export function assertCollectionName(name: string): void {
+  if (!COLLECTION_NAME_RE.test(name)) {
+    throw new Error(`集合名非法（需匹配 ${COLLECTION_NAME_RE.source}）: ${name}`);
+  }
+  if (name.startsWith(RESERVED_PREFIX)) {
+    throw new Error(`集合名前缀 ${RESERVED_PREFIX} 为容器保留: ${name}`);
+  }
+}
+
+export function assertAppId(appId: string): void {
+  if (!APP_ID_RE.test(appId)) {
+    throw new Error(`appId 非法（需匹配 ${APP_ID_RE.source}）: ${appId}`);
+  }
+}
+
+/**
+ * 建表语句。只在初始化时跑一次，之后不再有 DDL。
+ *
+ * ## 为什么是一张表而不是每个集合一张表
+ *
+ * 初版按 ARCHITECTURE.md §3.3 的设想做成"每个 collection 一张表"，表名
+ * `{appId}__{collection}`。改成单表有三个理由：
+ *
+ *  1. **完全没有动态 DDL**。原方案要在首次 insert 时 CREATE TABLE，还要缓存
+ *     "哪些表已存在"；单表把这些状态全部消掉。
+ *  2. **和现有的 .capsule 格式对齐**。桌面版 Capsule 的 doc_records 就是
+ *     `(collection, _id, data_json)` 复合主键一张表 —— 这是被真实数据验证过的
+ *     设计，且导入 .capsule 时可以直接搬行。
+ *  3. **集合可枚举**。`SELECT DISTINCT collection` 就能列出全部集合；分表方案
+ *     得去查 sqlite_master。
+ *
+ * 代价是所有集合共享一张表，所以 (app_id, collection) 上的索引是必须的 ——
+ * 否则任何一次查询都会扫到别的应用的数据。
+ */
+export const SCHEMA_SQL: string[] = [
+  `CREATE TABLE IF NOT EXISTS ${DOC_RECORDS} (` +
+  `app_id TEXT NOT NULL, ` +
+  `collection TEXT NOT NULL, ` +
+  `_id TEXT NOT NULL, ` +
+  `_created_at TEXT NOT NULL, ` +
+  `_updated_at TEXT NOT NULL, ` +
+  `_deleted INTEGER NOT NULL DEFAULT 0, ` +
+  `data_json TEXT NOT NULL, ` +
+  `PRIMARY KEY (app_id, collection, _id))`,
+
+  // 每次查询都会带 app_id + collection 两个条件，这个索引决定一切
+  `CREATE INDEX IF NOT EXISTS idx_doc_scope ON ${DOC_RECORDS} (app_id, collection)`,
+
+  // 软删除过滤几乎出现在每条查询里，把它并进索引让过滤不产生额外回表
+  `CREATE INDEX IF NOT EXISTS idx_doc_scope_live ON ${DOC_RECORDS} (app_id, collection, _deleted)`,
+
+  `CREATE TABLE IF NOT EXISTS ${ASSETS_TABLE} (` +
+  `app_id TEXT NOT NULL, ` +
+  `_id TEXT NOT NULL, ` +
+  `belongs_to TEXT, ` +
+  `mime TEXT NOT NULL, ` +
+  `bytes INTEGER NOT NULL DEFAULT 0, ` +
+  `created_at TEXT NOT NULL, ` +
+  `PRIMARY KEY (app_id, _id))`,
+
+  `CREATE INDEX IF NOT EXISTS idx_asset_belongs ON ${ASSETS_TABLE} (app_id, belongs_to)`
+];
+
+export class RdbManager {
+  private store: relationalStore.RdbStore | null = null;
+  private schemaReady: boolean = false;
+
+  async init(context: common.Context): Promise<void> {
+    const config: relationalStore.StoreConfig = {
+      name: DB_NAME,
+      securityLevel: relationalStore.SecurityLevel.S1
+    };
+    this.store = await relationalStore.getRdbStore(context, config);
+    await this.ensureSchema();
+    hilog.info(0x0000, TAG, 'RDB 就绪: %{public}s', DB_NAME);
+  }
+
+  require(): relationalStore.RdbStore {
+    if (this.store === null) {
+      throw new Error('RdbManager 尚未初始化');
+    }
+    return this.store;
+  }
+
+  /** 幂等建表。因为不再有动态 DDL，整个进程只需要跑这一次。 */
+  async ensureSchema(): Promise<void> {
+    if (this.schemaReady) {
+      return;
+    }
+    const store: relationalStore.RdbStore = this.require();
+    for (let i = 0; i < SCHEMA_SQL.length; i++) {
+      await store.executeSql(SCHEMA_SQL[i]);
+    }
+    this.schemaReady = true;
+  }
+
+  /** 校验一次集合名，让非法名字在进 SQL 之前就被挡下。 */
+  checkCollection(collection: string): void {
+    assertCollectionName(collection);
+  }
+}

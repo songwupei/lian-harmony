@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "奁的主模块：ArkWeb 宿主 + 桥接 + RDB",
+  "main": "",
+  "author": "songwupei",
+  "license": "MIT",
+  "dependencies": {}
+}

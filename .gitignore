@@ -1,0 +1,33 @@
+# 构建产物
+build/
+.cxx/
+*.hap
+*.hsp
+*.har
+oh_modules/
+.hvigor/
+.hvigor-cache/
+
+# 签名材料 —— 绝不能进版本库
+# 私钥泄露等于任何人都能伪造这个应用（ARCHITECTURE.md §6.1）
+#
+# 注意写的是 signature/* 而不是 signature/：后者会让 git 根本不进入这个目录，
+# 下面的白名单也就永远匹配不到。签名材料的生成步骤是文档，要跟着版本走。
+signature/*
+!signature/README.md
+*.p12
+*.p7b
+*.cer
+*.csr
+password.txt
+keystore/
+
+# 编辑器
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# 本地工具
+*.log
+node_modules/

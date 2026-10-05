@@ -1,0 +1,29 @@
+{
+  "app": {
+    // 签名不在这里配：hvigor 只接受它自己加密过的密码串（配合 DevEco 生成的 material
+    // 目录解密），命令行环境下产生不了。签名单走 tools/build-and-sign.sh 用 SDK 自带的
+    // hap-sign-tool.jar。详见 NOTES.md「签名」一节。
+    "signingConfigs": [],
+    "products": [
+      {
+        "name": "default",
+        "signingConfig": "default",
+        "compatibleSdkVersion": "5.1.0(18)",
+        "runtimeOS": "HarmonyOS"
+      }
+    ],
+    "buildModeSet": [
+      { "name": "debug" },
+      { "name": "release" }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        { "name": "default", "applyToProducts": ["default"] }
+      ]
+    }
+  ]
+}
