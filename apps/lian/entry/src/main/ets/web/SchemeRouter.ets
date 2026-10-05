@@ -144,12 +144,18 @@ export function routeLianUrl(url: string, filesDir: string, currentAppId: string
 
   // 资产：host 固定是 asset，与 appId 不共享路径空间
   if (parsed.host === HOST_ASSET) {
-    // 资产 ID 是容器自己生成的 `asset_xxx`，不含斜杠；拒绝嵌套路径
+    // 资产 ID 是容器自己生成的 `asset_xxx.png`，不含斜杠；拒绝嵌套路径
     const id: string = parsed.path.substring(1);
     if (id.length === 0 || id.indexOf('/') >= 0) {
       return { kind: RouteKind.REJECTED, target: '', reason: '资产 ID 非法' };
     }
-    return { kind: RouteKind.ASSET_FILE, target: `${filesDir}/assets/${id}`, reason: '' };
+    // 必须拼上 currentAppId —— AssetApi 就是写在 assets/{appId}/ 下的。
+    // 少了这一段会 404，而且因为两边都"看起来合理"，很容易查半天。
+    const abs: string | null = safeJoin(`${filesDir}/assets/${currentAppId}`, id);
+    if (abs === null) {
+      return { kind: RouteKind.REJECTED, target: '', reason: '资产 ID 非法' };
+    }
+    return { kind: RouteKind.ASSET_FILE, target: abs, reason: '' };
   }
 
   // 其余一律要求 host 就是当前应用的 appId

@@ -3,6 +3,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppManifest } from '../services/AppRegistry';
 import { LianHost } from '../services/LianHost';
+import { ImportOutcome } from '../services/CapsuleImporter';
 
 const TAG: string = 'Index';
 
@@ -19,12 +20,32 @@ struct Index {
   @State loading: boolean = true;
   @State importStatus: string = '';
 
-  /** 扫描并导入 filesDir/import/ 下的 .capsule，完事刷新列表。 */
+  /**
+   * 两种格式都扫一遍。
+   *
+   * 拆成一个 async 方法而不是在 then 里嵌套：ArkTS 对箭头函数的返回类型
+   * 推断很严格（arkts-no-implicit-return-types），链式 then 里再返回 Promise
+   * 会直接编译不过。
+   */
+  private async importAll(): Promise<ImportOutcome[]> {
+    const capsules: ImportOutcome[] = await LianHost.get().capsuleImporter().importPending();
+    const bentos: ImportOutcome[] = await LianHost.get().bentoImporter().importPending();
+    const all: ImportOutcome[] = [];
+    for (let i = 0; i < capsules.length; i++) {
+      all.push(capsules[i]);
+    }
+    for (let i = 0; i < bentos.length; i++) {
+      all.push(bentos[i]);
+    }
+    return all;
+  }
+
+  /** 扫描并导入待处理的 .capsule 与 .bento.html，完事刷新列表。 */
   private runImport(): void {
     this.importStatus = '正在导入…';
-    LianHost.get().capsuleImporter().importPending().then((outcomes) => {
+    this.importAll().then((outcomes: ImportOutcome[]) => {
       if (outcomes.length === 0) {
-        this.importStatus = '没有找到 .capsule 文件';
+        this.importStatus = '没有找到 .capsule 或 .bento.html 文件';
         return;
       }
       const lines: string[] = [];

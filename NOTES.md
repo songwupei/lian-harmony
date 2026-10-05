@@ -371,6 +371,67 @@ HUKS 侧有明确常量可作备选：`HUKS_ALG_ED25519 = 102`、
 
 ---
 
+## 四之二、`.bento.html` 不需要特殊处理（已真机验证）
+
+文档把 `.bento.html` 划给"简"，容易读成"奁不用管它"。实际上**奁直接把它当
+应用导入就能跑**，一行适配代码都不需要。
+
+### 为什么
+
+实测三份 bento 文档的属性：
+
+| 检查项 | 结果 |
+|---|---|
+| CSP | 无 |
+| 外部引用（`http`、`//`、绝对路径） | **一个都没有** |
+| `localStorage` / `sessionStorage` | **0 次** |
+| `fetch` / `XMLHttpRequest` | **0 次** |
+
+它是完全自包含的：一个 `<script type="application/bento+json">` 装文档数据，
+两个 `type="bento/deflate-b86"` 装压缩过的运行时和样式。**没有状态要迁移，
+没有接口要提供，没有资源要代理** —— 它本来就是一个能独立跑的浏览器文档。
+
+这和 `.capsule` 形成对照：那个是"代码 + 数据"两层（`app_ui` + `doc_storage`），
+导入时要拆开、要把数据搬进 localStorage 镜像。bento 只有一层。
+
+### 实现（`BentoImporter.ets`）
+
+和 `.capsule` 导入共用入口：
+
+1. 读 HTML 文本
+2. 从 `<script id="bento-doc">` 的**文档数据**里取标题
+3. `appId = bento.app-<title 的 djb2>`，写 `index.html` + `manifest.json`
+4. 没有第 4 步 —— 没有数据要灌
+
+**注意标题不能读 `<title>`**：bento-slides 生成器把它固定写成 `bento/slides`，
+是占位值，读出来所有文档同名。真正的标题在文档数据的顶层 `title` 字段里。
+只解析开头 4KB 做正则，不整个 parse（文档数据含全部幻灯片和资源，几百 KB）。
+
+### 真机结果
+
+```
+BentoImporter: 已导入 随包示例 lesson2.bento.html → bento.app-6b3b5ff3 (1093048 字节)
+```
+
+打开后**连它自带的编辑器运行时一起渲染出来**：`v1.2.6` 工具栏、幻灯片封面
+（「认识田字格」+ 田字格插图）、「幻灯片放映」按钮、25% 缩放控件全部正常。
+那 648KB 的 `deflate-b86` 运行时在 `lian://` 页面里正常解码执行。
+
+### 遗留：导出/下载路径没接
+
+bento 工具栏上的"保存"大概率触发浏览器下载。**ArkWeb 的下载需要显式接管**
+（`onDownloadStart`），现在没做 —— 用户点保存会没有任何反应。
+
+这不只影响 bento：任何要导出文件的应用都会撞上。属于容器该提供的能力，
+已列入待办。
+
+### 那"简"还要不要做
+
+要，但职责变了。奁已经能**阅读/放映** bento 文档；简该提供的是**编辑与打包**
+——改内容、重新生成 `.bento.html`。两条路不冲突。
+
+---
+
 ## 五、两代应用模型
 
 `电梯小司机.capsule` 揭示了一件文档里没写的事：**现有应用不用 `window.capsule`**。
@@ -418,17 +479,21 @@ localStorage.setItem(STORAGE_KEY, JSON.stringify({ maxFloor, elevatorFloor, ... 
 
 > **最新的进度和中断点见 `HANDOFF.md`** —— 那里有恢复工作的完整步骤。
 
-1. **资产 API 真机验证** —— `assets.add/list/delete` 完全没测过，
-   base64 传输路径和 `lian://asset/` 渲染都需要实测
-2. **`WriteBatcher` 的合并效果埋点** —— `batchCount` 已经有了，缺一个
+1. **下载/导出路径没接** —— ArkWeb 的下载要显式接管（`onDownloadStart`），
+   现在完全没做。bento 工具栏的"保存"点了没反应就是这个原因。影响所有要
+   导出文件的应用，属容器该提供的能力
+2. **应用卸载** —— 现在只能装不能卸。导入错一个就留一条孤儿条目在首页
+   （改 appId 推导规则时踩到过）。文档 §13.2 第 6 条也提过卸载时的数据
+   清理策略（倾向默认保留）
+3. **文件选择器** —— 让用户能直接从手机里挑 `.capsule` / `.bento.html`。
+   也是导入的正式 UX：`hdc` 以 shell 身份运行不能写沙箱，所以调试期只能用
+   `rawfile/samples/`
+4. **`WriteBatcher` 的合并效果埋点** —— `batchCount` 已经有了，缺一个
    自动化的快速连点测试
-3. **应用隔离验证** —— 让示例请求 `lian://com.other.app/secret.txt`，应被拒
-4. **`prompt()` 的输入框** —— 目前按"取消"处理（比返回空串安全）
-5. **文件选择器** —— 让用户能直接从手机里挑 `.capsule`。也是导入的正式 UX：
-   `hdc` 以 shell 身份运行不能写沙箱，所以调试期只能用 `rawfile/samples/`
-6. **`.bento.html` 的处理** —— 它是自包含的（外壳 HTML + deflate+base86 压缩的
-   运行时 + `type="application/bento+json"` 的文档数据），零容器依赖。
-   属于简的范畴，奁这边只需要能当普通 HTML 文件打开
-7. **权限模型** —— `.capsule` 里有 `app_permissions(permission, reason)` 表，
+5. **应用隔离验证** —— 让示例请求 `lian://com.other.app/secret.txt`，应被拒
+6. **`prompt()` 的输入框** —— 目前按"取消"处理（比返回空串安全）
+7. **`rawfile/samples/` 的清理** —— 示例文件会打进 HAP（现在 1.5MB，
+   bento 文档占 1MB）。发布前应移除或改成按需下载
+8. **权限模型** —— `.capsule` 里有 `app_permissions(permission, reason)` 表，
    文档里完全没有对应的设计
-8. **同步层** —— 先解决第四节的三个阻断点再动手
+9. **同步层** —— 先解决第四节的三个阻断点再动手

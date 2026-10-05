@@ -53,6 +53,21 @@
     </div>
     <div class="faint" id="filterInfo" style="margin-top:8px"></div>
   </div>
+
+  <div class="card" style="margin-top:12px">
+    <h3>资产（assets）</h3>
+    <div class="faint" style="margin-bottom:8px">
+      用 canvas 现画一张图，走 assets.add 存进去，再用返回的 lian:// 地址渲染出来。
+      这条路径完全不需要用户选文件就能覆盖：File → base64 过桥 → 落盘 → 建索引 → 再读回来。
+    </div>
+    <div class="row">
+      <button class="btn primary" id="assetAdd">生成并保存</button>
+      <button class="btn" id="assetList">列出</button>
+      <button class="btn danger" id="assetClear">全部删除</button>
+    </div>
+    <div class="faint" id="assetInfo" style="margin-top:8px"></div>
+    <div id="assetOut" class="list" style="margin-top:12px"></div>
+  </div>
 </div>
 
 <button class="fab" id="fab">+</button>
@@ -272,6 +287,105 @@
     });
   }
 
+  /* ============ 资产（assets）验证 ============ */
+
+  var ASSET_BELONGS = 'demo';
+
+  /**
+   * 现画一张 PNG。
+   *
+   * 用 canvas 而不是让用户选文件，是为了让这条路径**自动化可验证** ——
+   * 覆盖的是真正有风险的部分：File → base64 过桥 → 容器落盘 → 建索引 →
+   * lian:// 再读回来。用户选文件只是在这条路前面多加一步。
+   */
+  function makePng(label) {
+    return new Promise(function (resolve, reject) {
+      var c = document.createElement('canvas');
+      c.width = 240; c.height = 120;
+      var g = c.getContext('2d');
+      // 每次颜色随机，方便肉眼确认"这是新生成的那张"而不是缓存
+      var hue = Math.floor(Math.random() * 360);
+      g.fillStyle = 'hsl(' + hue + ', 70%, 55%)';
+      g.fillRect(0, 0, 240, 120);
+      g.fillStyle = '#fff';
+      g.font = 'bold 34px system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(label, 120, 60);
+
+      c.toBlob(function (blob) {
+        if (!blob) { reject(new Error('canvas.toBlob 返回空')); return; }
+        // 交给 assets.add 的必须是 File/Blob；垫片会读 name 推扩展名
+        resolve(new File([blob], 'probe.png', { type: 'image/png' }));
+      }, 'image/png');
+    });
+  }
+
+  function renderAssets(items) {
+    var out = $('assetOut');
+    out.innerHTML = '';
+    if (!items || items.length === 0) {
+      $('assetInfo').textContent = '暂无资产';
+      return;
+    }
+    var total = 0;
+    items.forEach(function (a) { total += (a.bytes || 0); });
+    $('assetInfo').textContent = items.length + ' 个资产，共 ' + total + ' 字节';
+
+    items.forEach(function (a) {
+      var row = document.createElement('div');
+      row.className = 'item';
+      // 关键：src 用容器返回的 lian:// 地址。能不能显示出来，
+      // 直接检验 onInterceptRequest 的资产分支 + MIME 推断 + fileAccess(false) 下能否加载
+      row.innerHTML =
+        '<img src="' + esc(a.url) + '" width="72" height="36" ' +
+          'style="border-radius:6px;object-fit:cover" ' +
+          'onerror="this.style.outline=\'2px solid #E5484D\';this.alt=\'加载失败\'">' +
+        '<div class="grow">' +
+          '<div class="mono" style="font-size:12px">' + esc(a.id) + '</div>' +
+          '<div class="faint">' + esc(a.mime) + ' · ' + (a.bytes || 0) + ' 字节</div>' +
+        '</div>' +
+        '<button class="btn icon danger" data-del="' + esc(a.id) + '">✕</button>';
+      row.querySelector('[data-del]').onclick = function () {
+        window.capsule.assets.delete(a.id).then(loadAssets).catch(fail);
+      };
+      out.appendChild(row);
+    });
+  }
+
+  function loadAssets() {
+    if (!HAS_CAPSULE) {
+      $('assetInfo').textContent = '浏览器降级模式不支持 assets';
+      return Promise.resolve();
+    }
+    return window.capsule.assets.list({ belongsTo: ASSET_BELONGS })
+      .then(renderAssets).catch(fail);
+  }
+
+  function assetAdd() {
+    if (!HAS_CAPSULE) { toast('浏览器降级模式不支持 assets'); return; }
+    $('assetInfo').textContent = '正在生成并保存…';
+    makePng('v' + (++assetSeq))
+      .then(function (file) {
+        return window.capsule.assets.add({ belongsTo: ASSET_BELONGS, file: file });
+      })
+      .then(function (res) {
+        toast('已保存 ' + res.id);
+        return loadAssets();
+      })
+      .catch(fail);
+  }
+
+  function assetClear() {
+    if (!HAS_CAPSULE) { return; }
+    if (!confirm('删除本用例产生的全部资产？')) { return; }
+    window.capsule.assets.deleteAll({ belongsTo: ASSET_BELONGS })
+      .then(function (n) { toast('已删除 ' + n + ' 个'); return loadAssets(); })
+      .catch(fail);
+  }
+
+  var assetSeq = 0;
+
   // —— 启动 ——
   $('where').textContent = HAS_CAPSULE ? '奁容器' : '浏览器降级';
   $('where').className = 'tag' + (HAS_CAPSULE ? '' : ' muted');
@@ -282,9 +396,13 @@
   });
   $('filterBtn').onclick = loadFiltered;
   $('clearBtn').onclick = function () { $('filterInfo').textContent = ''; load(); };
+  $('assetAdd').onclick = assetAdd;
+  $('assetList').onclick = loadAssets;
+  $('assetClear').onclick = assetClear;
 
   runDiagnostics();
   load();
+  loadAssets();
 
   // 暴露给容器做端到端断言用
   window.__demo = { Store: Store, load: load, count: function () { return Store.count(); },

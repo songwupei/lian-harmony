@@ -9,6 +9,8 @@ import { AssetApi } from '../bridge/AssetApi';
 import { MetaApi } from '../bridge/MetaApi';
 import { LocalStorageApi } from '../bridge/LocalStorageApi';
 import { CapsuleImporter } from './CapsuleImporter';
+import { BentoImporter } from './BentoImporter';
+import { ImportOutcome } from './CapsuleImporter';
 
 /**
  * 容器进程级的共享状态。
@@ -31,6 +33,8 @@ export class LianHost {
   private collections: CollectionApi | null = null;
   private localStore: LocalStorageApi | null = null;
   private importer: CapsuleImporter | null = null;
+  /** 名字不能叫 bentoImporter —— 会和同名的方法冲突（ArkTS 不区分字段与方法） */
+  private bento: BentoImporter | null = null;
   private ready: boolean = false;
 
   static get(): LianHost {
@@ -53,13 +57,18 @@ export class LianHost {
     this.localStore = new LocalStorageApi(this.rdb, this.writeBatcher);
     this.appRegistry = new AppRegistry(context);
     this.importer = new CapsuleImporter(context, this.appRegistry, this.localStore);
+    this.bento = new BentoImporter(context, this.appRegistry);
     await this.appRegistry.seedBuiltins();
-    // 自动导入 filesDir/import/ 下待处理的 .capsule。放在启动时而不是只在
-    // 点按钮时跑，用户就只需要 hdc file send 进去再重开应用，不用找按钮。
+    // 自动导入 filesDir/import/ 与 rawfile/samples/ 下待处理的外来应用。
+    // 放在启动时而不是只在点按钮时跑，用户就只需要把文件放进去再重开应用。
     try {
       const outcomes = await this.importer.importPending();
       for (let i = 0; i < outcomes.length; i++) {
         hilog.info(0x0000, TAG, '导入 .capsule: %{public}s', outcomes[i].message);
+      }
+      const bentos: ImportOutcome[] = await this.bento.importPending();
+      for (let i = 0; i < bentos.length; i++) {
+        hilog.info(0x0000, TAG, '导入 .bento.html: %{public}s', bentos[i].message);
       }
     } catch (err) {
       hilog.error(0x0000, TAG, '自动导入失败: %{public}s', JSON.stringify(err));
@@ -103,6 +112,14 @@ export class LianHost {
       throw new Error('LianHost 尚未初始化');
     }
     return this.importer;
+  }
+
+  /** .bento.html 导入器。 */
+  bentoImporter(): BentoImporter {
+    if (this.bento === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.bento;
   }
 
   /** localStorage 的存储层。AppRunner 要用它的同步 dump 来做种子注入。 */
