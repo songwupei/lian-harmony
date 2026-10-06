@@ -432,6 +432,43 @@ bento 工具栏上的"保存"大概率触发浏览器下载。**ArkWeb 的下载
 
 ---
 
+## 四之三、ArkTS 上反复踩到的坑
+
+### 1. 字段和方法不能重名（踩了三次）
+
+```ts
+class Foo {
+  private bar: X | null = null;   // 字段
+  bar(): X { ... }                 // ← 编译报 Duplicate identifier
+}
+```
+
+ArkTS 不区分字段和方法的命名空间。**报错信息还很容易误导**：它先在类里报
+`Duplicate identifier`，然后**在调用点**报 `Cannot invoke an object which is
+possibly 'null'` —— 看起来像空指针问题，实际是名字撞了，方法被解析成了字段。
+
+这个项目里踩到的三次：
+- `LianHost.context()` ↔ `private context`
+- `LianHost.bentoImporter()` ↔ `private bentoImporter`
+- `LianHost.bentoUpdater()` ↔ `private bentoUpdater`
+
+**规避方式**：`LianHost` 里所有 getter 方法的字段名都去掉 `er` 后缀
+（`importer`/`bento`/`bentoUpdate`/`opener`），和同名的 getter 拉开距离。
+
+### 2. `$r()` 在页面里才能用，返回类型是 `Resource` 不是 `string`
+
+颜色 token 从字面量改成资源引用（为了跟随系统深浅色）之后，所有接收它的
+函数签名都得从 `string` 改成 `Resource`。静态字段初始化里用 `$r()` 是合法的。
+
+### 3. `@Builder` 返回 void，不能链式调用
+
+```ts
+this.badge(format).margin({ left: 12 })   // ✗ Property 'margin' does not exist on type 'void'
+Row() { this.badge(format) }.margin({...}) // ✓ 包一层
+```
+
+---
+
 ## 五、两代应用模型
 
 `电梯小司机.capsule` 揭示了一件文档里没写的事：**现有应用不用 `window.capsule`**。

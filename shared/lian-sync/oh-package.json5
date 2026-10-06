@@ -3,7 +3,7 @@
   "name": "lian-sync",
   "version": "1.0.0",
   "description": "奁·简 共用的同步层：WebDAV 传输、打包、加密",
-  "main": "Index.ets",
+  "main": "src/main/ets/index.ets",
   "author": "songwupei",
   "license": "MIT",
   "dependencies": {}

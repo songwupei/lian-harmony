@@ -7,6 +7,7 @@ import { ImportOutcome } from '../services/CapsuleImporter';
 import { OpenResult } from '../services/FileOpener';
 import { Lacquer } from '../components/Tokens';
 import { Theme } from '../services/Theme';
+import { UpdateResult } from '../services/BentoUpdater';
 
 const TAG: string = 'Index';
 
@@ -150,45 +151,86 @@ struct Index {
   }
 
   /**
+   * 长按应用卡片弹出的操作菜单。
+   *
+   * bento 文档多一项"更新运行时"—— 它的渲染器是内嵌在文件里的，会过时。
+   * 更新由容器做（下载 + 换块 + 写回），不经过 bento 自己的保存流程，
+   * 原因见 `BentoUpdater` 的类注释。
+   */
+  private showAppMenu(app: AppManifest): void {
+    const isBento: boolean = app.format === AppFormat.BENTO;
+    const buttons: promptAction.Button[] = [
+      { text: '取消', color: Lacquer.INK_MUTED }
+    ];
+    if (isBento) {
+      buttons.push({ text: '更新运行时', color: Lacquer.GILT });
+    }
+    buttons.push({ text: '移除', color: Lacquer.ACCENT });
+
+    promptAction.showDialog({
+      title: app.name,
+      message: isBento
+        ? '更新运行时不会动文档内容。'
+        : '应用会被删掉。它保存的数据留在奁里，重新导入就能接着用。',
+      buttons: buttons
+    }).then((res: promptAction.ShowDialogSuccessResponse) => {
+      if (isBento && res.index === 1) {
+        this.updateRuntime(app);
+      } else if ((isBento && res.index === 2) || (!isBento && res.index === 1)) {
+        this.removeApp(app);
+      }
+    }).catch(() => {
+      // 弹窗本身失败（极少见）当作取消 —— 这两个操作都不可逆，宁可不做
+    });
+  }
+
+  /**
+   * 更新 bento 文档内嵌的运行时。
+   *
+   * 要联网下载（约 700KB），所以先说清楚在干什么 —— 用户点了之后可能等几秒，
+   * 界面上没有任何提示的话会以为卡住了。
+   */
+  private updateRuntime(app: AppManifest): void {
+    this.noticeOk = true;
+    this.notice = `正在下载最新运行时…`;
+    LianHost.get().bentoUpdater().update(app.appId).then((r: UpdateResult) => {
+      this.noticeOk = r.ok;
+      this.notice = `「${app.name}」${r.message}`;
+      if (r.changed) {
+        this.lightUp(app.appId);
+      }
+    }).catch((err: BusinessError) => {
+      this.noticeOk = false;
+      this.notice = `更新失败：${err.message}`;
+    });
+  }
+
+  /**
    * 移除一个应用。
    *
    * 措辞是"移除"而不是"删除"，因为**只删代码、不删数据** —— 按钮上的字要和
    * 实际发生的事一致，不然用户以为清干净了，重装回来发现存档还在，就会觉得
-   * 这个软件行为古怪。确认框里也把这一点讲明白。
+   * 这个软件行为古怪。
    */
-  private confirmRemove(app: AppManifest): void {
-    promptAction.showDialog({
-      title: `移除「${app.name}」？`,
-      message: '应用会被删掉。它保存的数据留在奁里，重新导入就能接着用。',
-      buttons: [
-        { text: '取消', color: Lacquer.INK_MUTED },
-        { text: '移除', color: Lacquer.ACCENT }
-      ]
-    }).then((res: promptAction.ShowDialogSuccessResponse) => {
-      if (res.index !== 1) {
+  private removeApp(app: AppManifest): void {
+    try {
+      const removed: boolean = LianHost.get().registry().remove(app.appId);
+      if (!removed) {
+        this.noticeOk = false;
+        this.notice = `没找到「${app.name}」的目录，可能是已经移除了`;
+        this.refresh();
         return;
       }
-      try {
-        const removed: boolean = LianHost.get().registry().remove(app.appId);
-        if (!removed) {
-          this.noticeOk = false;
-          this.notice = `没找到「${app.name}」的目录，可能是已经移除了`;
-          this.refresh();
-          return;
-        }
-        if (this.litId === app.appId) {
-          this.litId = '';
-        }
-        this.noticeOk = true;
-        this.notice = `已移除「${app.name}」，数据保留`;
-        this.refresh();
-      } catch (err) {
-        this.noticeOk = false;
-        this.notice = `移除失败：${err instanceof Error ? err.message : JSON.stringify(err)}`;
+      if (this.litId === app.appId) {
+        this.litId = '';
       }
-    }).catch(() => {
-      // 弹窗本身失败（极少见）当作取消 —— 移除是不可逆操作，宁可不做
-    });
+      this.noticeOk = true;
+      this.notice = `已移除「${app.name}」，数据保留`;
+      this.refresh();
+    } catch (err) {
+      this.noticeOk = false;
+      this.notice = `移除失败：${err instanceof Error ? err.message : JSON.stringify(err)}`;
+    }
   }
 
   /**
@@ -306,6 +348,13 @@ struct Index {
     .onClick(() => {
       this.openFile();
     })
+    // 临时入口：坚果云连通性探针。三个假设验完就删掉这一条 ——
+    // 它是调试用的，不该长期占着一个隐藏手势。
+    .gesture(LongPressGesture().onAction(() => {
+      router.pushUrl({ url: 'pages/DavProbe' }).catch((err: BusinessError) => {
+        hilog.error(0x0000, TAG, '打开探针页失败: %{public}s', JSON.stringify(err));
+      });
+    }))
   }
 
   @Builder
@@ -431,7 +480,7 @@ struct Index {
               });
             })
             .gesture(LongPressGesture().onAction(() => {
-              this.confirmRemove(app);
+              this.showAppMenu(app);
             }))
           }, (app: AppManifest) => app.appId)
         }

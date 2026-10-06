@@ -5,5 +5,9 @@
   "main": "",
   "author": "songwupei",
   "license": "MIT",
-  "dependencies": {}
+  "dependencies": {
+    // 共享同步层。放模块级而不是项目级 —— ohpm 会警告项目级的源码依赖
+    // 可能形成循环引用。
+    "lian-sync": "file:../../../shared/lian-sync"
+  }
 }
