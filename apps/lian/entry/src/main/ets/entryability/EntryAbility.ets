@@ -5,6 +5,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { registerLianScheme } from '../web/LianScheme';
 import { LianHost } from '../services/LianHost';
 import { Theme } from '../services/Theme';
+import { OpenResult } from '../services/FileOpener';
 
 const TAG: string = 'EntryAbility';
 
@@ -15,12 +16,22 @@ const TAG: string = 'EntryAbility';
  *    可达，那次失败是瞬时的网络故障。自检本身留在 `pages/DavProbe.ets`。
  * 2. **导出承重假设**（查 `DocumentViewPicker.save()` 要不要用户手势）——
  *    结论是**不要**，从 `onCreate` 直接调都能弹出保存框。
- * 3. **`.capsule` 打包自查**（把结果写进沙箱好拉回来验）—— 验完的记录见下。
+ * 3. **`.capsule` 打包自查**（把结果写进沙箱好拉回来验）—— 用 sqlite3 对照
+ *    原文件验的，schema 逐字一致、HTML 逐字节相同。
  *
  * 这个项目里凡是有"某条 API 到底能不能用""产物到底对不对"的疑问，
  * 装机成本远低于猜错方向后返工的成本。三轮下来每次都是这个账划算。
  */
 export default class EntryAbility extends UIAbility {
+  /**
+   * 分享进来时带的文件。
+   *
+   * 要存着是因为**时序**：`onCreate` 的时候 `LianHost.init()` 还没跑完
+   * （它是异步的），这时读不到应用注册表也开不了文件。所以先记下 URI，
+   * 等 init 的回调里再处理。
+   */
+  private incomingUri: string = '';
+
   onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     // 必须在任何 Web 组件被创建之前 —— customizeSchemes 只对之后创建的
     // Web 组件生效，晚一步 lian:// 就整个不可用。
@@ -31,10 +42,80 @@ export default class EntryAbility extends UIAbility {
       hilog.error(0x0000, TAG, '配色初始化失败: %{public}s', JSON.stringify(err));
     });
 
+    this.captureIncoming(_want);
+
     LianHost.get().init(this.context).then(() => {
       hilog.info(0x0000, TAG, '容器就绪');
+      this.drainIncoming();
     }).catch((err: BusinessError) => {
       hilog.error(0x0000, TAG, '容器初始化失败: %{public}s', JSON.stringify(err));
+    });
+  }
+
+  /**
+   * 应用**已经在后台**时又被分享进来一个文件 —— 走这里，不走 `onCreate`。
+   *
+   * 少了这个回调，第二次以后的分享会"打开奁但什么都不发生"：
+   * 应用是复用的，不会再走一遍创建流程。这个症状很容易被当成
+   * "分享功能只有第一次好使"。
+   */
+  onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    this.captureIncoming(want);
+    this.drainIncoming();
+  }
+
+  /**
+   * 记下 want 里带的文件。
+   *
+   * **整个 want 都打进日志**：分享面板实际发的是什么形状（action 是
+   * `viewData` 还是 `sendData`、uri 在 `want.uri` 还是在 `parameters` 里），
+   * SDK 文档没有权威说法，只有真机日志能回答。先记全 —— 将来要按别的形状
+   * 匹配时，不用再让人重来一遍。
+   */
+  private captureIncoming(want: Want): void {
+    const uri: string = want.uri !== undefined ? want.uri : '';
+    hilog.info(0x0000, TAG,
+      '[分享] action=%{public}s uri=%{public}s type=%{public}s',
+      want.action !== undefined ? want.action : '(无)',
+      uri,
+      want.type !== undefined ? want.type : '(无)');
+    if (uri.length > 0) {
+      this.incomingUri = uri;
+    }
+  }
+
+  /**
+   * 处理攒下的分享请求。
+   *
+   * 没就绪就直接返回 —— `onNewWant` 可能在 `init` 完成前被调到，
+   * 那时不该消费掉 URI（消费了就永远丢了），留给 `init` 的回调再处理。
+   */
+  private drainIncoming(): void {
+    if (this.incomingUri.length === 0) {
+      return;
+    }
+    if (!LianHost.get().isReady()) {
+      hilog.info(0x0000, TAG, '[分享] 容器还没就绪，等 init 回调再处理');
+      return;
+    }
+    const uri: string = this.incomingUri;
+    this.incomingUri = '';
+    hilog.info(0x0000, TAG, '[分享] 开始导入: %{public}s', uri);
+
+    LianHost.get().fileOpener().openUri(uri, '').then((r: OpenResult) => {
+      // 结果交给首页显示。Index 用 @StorageLink 绑着这两个键 ——
+      // 它可能已经画出来了，也可能还没，AppStorage 两种时序都对。
+      AppStorage.setOrCreate('lianNotice', r.message);
+      AppStorage.setOrCreate('lianNoticeOk', r.ok);
+      // 自增信号：首页据此重扫应用列表。新应用是刚出现的，
+      // 首页不知道，得有人推它一下。
+      AppStorage.setOrCreate('lianReloadApps',
+        (AppStorage.get<number>('lianReloadApps') ?? 0) + 1);
+      hilog.info(0x0000, TAG, '[分享] 结果: %{public}s', r.message);
+    }).catch((err: BusinessError) => {
+      AppStorage.setOrCreate('lianNotice', `打开失败：${err.message}`);
+      AppStorage.setOrCreate('lianNoticeOk', false);
+      hilog.error(0x0000, TAG, '[分享] 异常: %{public}s', JSON.stringify(err));
     });
   }
 

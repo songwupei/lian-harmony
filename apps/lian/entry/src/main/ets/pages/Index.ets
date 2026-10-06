@@ -51,9 +51,23 @@ struct Index {
   @State apps: AppManifest[] = [];
   @State loading: boolean = true;
   @State busy: boolean = false;
-  /** 导入结果提示。空串表示不显示 */
-  @State notice: string = '';
-  @State noticeOk: boolean = true;
+  /**
+   * 提示条。**绑 AppStorage 而不是 @State** —— 因为写它的不止这个页面。
+   *
+   * 从系统分享面板把文件递给奁时，导入是 `EntryAbility` 做的，结果也由它写。
+   * 那一刻首页可能已经画出来了、也可能还没有，@State 只能接住后一种情况。
+   * AppStorage 两种时序都对：早写了首页读得到，晚写了首页会被通知。
+   */
+  @StorageLink('lianNotice') notice: string = '';
+  @StorageLink('lianNoticeOk') noticeOk: boolean = true;
+  /**
+   * 应用列表的重扫信号。
+   *
+   * 分享导入成功后新应用是**刚出现的**，首页不知道，得有人推它一下。
+   * 用一个自增计数而不是复用 notice：notice 首页自己也写（导出、移除都会写），
+   * 拿它当信号会在那些时候白白重扫一遍。这个键只有 EntryAbility 写。
+   */
+  @StorageLink('lianReloadApps') @Watch('onReloadApps') reloadApps: number = 0;
   /** 刚导入的应用 id —— 它会被短暂点亮，然后落回常态 */
   @State litId: string = '';
   /**
@@ -93,6 +107,13 @@ struct Index {
       this.apps = [];
     }
     this.loading = false;
+  }
+
+  /** 容器从分享面板导入了东西 —— 新应用已经在磁盘上，重扫一遍。 */
+  private onReloadApps(): void {
+    if (LianHost.get().isReady()) {
+      this.refresh();
+    }
   }
 
   /** 打开系统文件选择器，选中的文件按格式分派给对应的导入器。 */

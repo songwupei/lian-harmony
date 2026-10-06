@@ -10,8 +10,29 @@ import { BentoImporter } from './BentoImporter';
 
 const TAG: string = 'FileOpener';
 
-/** 读文件头判断格式时的字节数。SQLite 的魔数在前 16 字节，bento 的标记也在开头。 */
-const SNIFF_BYTES: number = 1024;
+/**
+ * 读文件头判断格式时的字节数。
+ *
+ * ## 为什么是 16KB 而不是 1KB
+ *
+ * 原来是 1024，注释还写着"bento 的标记也在开头"—— **那是错的**。
+ * 实测 `第三课-汉字笔画与运笔方法.bento.html`：
+ *
+ *     总大小 1089616 字节
+ *     `application/bento+json` 第一次出现在第 3559 字节
+ *
+ * 也就是说 1KB 的窗口**永远看不到它**，内容嗅探这条路对 bento 是死的。
+ * 症状很隐蔽：`.bento.html` 靠扩展名匹配能过，所以平时看不出来；
+ * 只有文件名被改过（微信转存、下载器改名）时才会被误判成"不支持的格式"，
+ * 而那时用户只会觉得"这个文件奁打不开"，不会想到是嗅探窗口的问题。
+ *
+ * 标记的位置取决于 `<head>` 有多长（内联样式多就往后推），所以不能按
+ * 实测的 3559 卡着来。16KB 覆盖任何正常的 `<head>`，代价可以忽略 ——
+ * 一次读 16KB 对比一次解析 1MB 的文档，根本不在一个量级。
+ *
+ * SQLite 的魔数 `SQLite format 3\0` 确实在前 16 字节，这个窗口绰绰有余。
+ */
+const SNIFF_BYTES: number = 16 * 1024;
 
 export interface OpenResult {
   ok: boolean;
@@ -51,8 +72,12 @@ export class FileOpener {
       const viewPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(this.context);
       const opts: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
       opts.maxSelectNumber = 1;
-      // 后缀筛选只能做粗筛：.bento.html 是复合后缀，选择器未必认，
-      // 所以把 .html 也放进来，真正的判定交给下面的内容嗅探。
+      // 后缀筛选只能做粗筛：`.bento.html` 是复合后缀，选择器未必认，
+      // 所以把 `.html` 一起放进来，真正的判定交给 detect()。
+      //
+      // 注意 `.html` 放进来**只对内容嗅探有意义** —— 它不匹配文件名后缀，
+      // 所以 detect() 里走的是"读文件头找标记"那条路。那条路曾经因为
+      // SNIFF_BYTES 太小而永远失败（见上面那个常量的注释）。
       opts.fileSuffixFilters = ['.capsule', '.html'];
       uris = await viewPicker.select(opts);
     } catch (err) {
@@ -65,9 +90,26 @@ export class FileOpener {
     }
 
     const uri: string = uris[0];
-    const name: string = fileNameOf(uri);
-    hilog.info(0x0000, TAG, '用户选择: %{public}s', name);
+    hilog.info(0x0000, TAG, '用户选择: %{public}s', fileNameOf(uri));
+    return this.openUri(uri, '');
+  }
 
+  /**
+   * 按 URI 导入一个文件。**「＋ 打开文件」和系统分享走的是同一条路。**
+   *
+   * 拆成公开方法是因为入口不止一个：
+   *
+   *   · 「＋ 打开文件」→ 用户先进奁，选择器给出 URI
+   *   · 系统分享 / 打开方式 → 用户先在文件管理器找到文件，want 里带 URI
+   *
+   * 两条入口的差别**只在"URI 怎么来的"**，之后的格式判定和分派完全一样。
+   * 那部分写两遍就会有一天只改了一边 —— 而"某种文件从某个入口进不来"
+   * 是那种要用户报上来才发现的 bug。
+   *
+   * `nameHint` 为空时从 URI 自己取文件名。
+   */
+  async openUri(uri: string, nameHint: string): Promise<OpenResult> {
+    const name: string = nameHint.length > 0 ? nameHint : fileNameOf(uri);
     const format: AppFormat | null = await this.detect(uri, name);
     if (format === null) {
       return { ok: false, appId: '',

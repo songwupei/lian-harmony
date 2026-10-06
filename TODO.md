@@ -1,7 +1,9 @@
 # TODO
 
-**更新时间**：2026-10-06 15:40
-**状态**：bento 运行时更新 ✅、导出 ✅（三条出口全通）。
+**更新时间**：2026-10-06 20:50
+**状态**：bento 运行时更新 ✅、导出 ✅、分享给奁 ✅（待你实测分享面板）。
+
+恢复步骤见 `HANDOFF.md` 第一节。
 
 导出的三条路径现在都工作了：
 
@@ -215,6 +217,72 @@ FileExporter:    已导出 lian-download-probe.txt（20 字节）
 `showSaveFilePicker`**：数据写完了，卡在"没有用户手势"那一步的改名上。
 
 文件没清（它们能说明上面这件事），但卸载应用就没了。
+
+---
+
+## 一之二、「分享给奁」/「打开方式」（2026-10-06 晚）
+
+**做之前的状态：奁不会出现在文件管理器的「打开方式」和分享面板里。**
+`module.json5` 只有启动器那一条 skill。
+
+### 实现
+
+| 层 | 改动 |
+|---|---|
+| `module.json5` | 加 skill：`viewData` / `sendData` + `entity.system.browsable` + `pathRegex` |
+| `EntryAbility` | `onCreate` 捕获 want 里的 uri；**`onNewWant` 同样要处理** |
+| `FileOpener` | 拆出公开的 `openUri()`，「＋ 打开文件」和分享共用同一条分派 |
+| `Index` | `notice` 改绑 AppStorage；加 `lianReloadApps` 自增信号触发重扫 |
+
+**`onNewWant` 不能漏。** 应用已经在后台时再分享一个文件，走的是 `onNewWant`
+而不是 `onCreate`。少了它，第二次以后的分享会"打开奁但什么都不发生" ——
+很容易被当成"分享功能只有第一次好使"。
+
+**`uris` 没有按后缀匹配的字段**（只有 `scheme` / `host` / `path` / `pathRegex` /
+`type` / `utd`），所以用 `pathRegex` 精确匹配结尾，而不是 `type: "*/*"` ——
+后者会让奁出现在**每一个**文件的打开方式里。匹配不上的失败方式是"不出现"，
+比"出现但打不开"好。
+
+**结果传递用 AppStorage。** 导入是 `EntryAbility` 做的，而那一刻首页可能
+已经画出来了、也可能还没有 —— `@State` 只能接住后一种情况。顺带加了
+`lianReloadApps` 自增信号让首页重扫列表（新应用是刚出现的，它不知道）。
+
+### 顺带挖出一个真 bug：内容嗅探从来没生效过
+
+`FileOpener.SNIFF_BYTES` 原来是 **1024**，注释还写着"bento 的标记也在开头"。
+实测：
+
+```
+第三课-汉字笔画与运笔方法.bento.html      总大小 1089616 字节
+application/bento+json 第一次出现在第 3559 字节
+```
+
+**1KB 的窗口永远看不到它。** 症状极隐蔽：`.bento.html` 靠扩展名匹配能过，
+所以平时看不出来；只有文件名被改过（微信转存、下载器改名）时才误判成
+"不支持的格式"，用户只会觉得"这个文件奁打不开"。
+
+改成 **16KB**（不能按实测的 3559 卡着来 —— 标记位置取决于 `<head>` 有多长）。
+
+### 已真机验证 / 待验证
+
+用 `aa start -U <uri>` 模拟分享（绕开分享面板，直接测 want 链路）：
+
+```
+[分享] uri=/data/storage/el2/.../apps/bento.app-8789aa18/index.html
+BentoImporter: 已更新 index.html → bento.app-8789aa18 (1111483 字节)
+[分享] 结果: 已更新文档「汉字笔画与运笔方法 · …」
+```
+
+首页提示条正确显示，列表正确刷新。
+
+**待用户实测**：分享面板 / 打开方式里**到底出不出奁**。这取决于两件我验不了的事：
+
+1. `pathRegex` 是不是真的作用在文件管理器发来的 `file://` URI 上
+2. 文件管理器的「分享」用的 action 是 `viewData` 还是 `sendData`、uri 放在
+   `want.uri` 还是 `parameters` 里
+
+`captureIncoming()` 会把整个 want 打进日志（action / uri / type），
+所以试一次就能知道实际形状 —— 不用再猜。
 
 ---
 

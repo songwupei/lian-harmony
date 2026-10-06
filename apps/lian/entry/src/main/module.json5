@@ -22,6 +22,31 @@
           {
             "entities": ["entity.system.home"],
             "actions": ["action.system.home"]
+          },
+          {
+            // 「分享给奁」/「打开方式」。
+            //
+            // 和「＋ 打开文件」是两个入口：那个要用户先进奁，这个要用户
+            // 先在文件管理器里找到文件。两条最后都汇到 FileOpener.openUri()。
+            //
+            // **用 pathRegex 而不是 `type: "*/*"`。** module.json5 的 uris 只
+            // 支持 scheme / host / path / pathRegex / type / utd —— 没有按
+            // 文件后缀匹配的字段，所以只能正则匹配路径结尾。放宽成 */* 的话，
+            // 奁会出现在**每一个**文件的打开方式里，那是骚扰。
+            //
+            // 匹配不上的失败方式是"不出现"，比"出现但打不开"好得多。
+            "actions": [
+              "ohos.want.action.viewData",
+              "ohos.want.action.sendData"
+            ],
+            "entities": ["entity.system.browsable"],
+            "uris": [
+              // 文件管理器给的通常是 file://；某些来源（内容提供者）会是 content://
+              { "scheme": "file", "pathRegex": ".*\\.capsule$" },
+              { "scheme": "file", "pathRegex": ".*\\.bento\\.html$" },
+              { "scheme": "content", "pathRegex": ".*\\.capsule$" },
+              { "scheme": "content", "pathRegex": ".*\\.bento\\.html$" }
+            ]
           }
         ]
       }
