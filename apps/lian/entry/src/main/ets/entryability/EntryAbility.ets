@@ -10,6 +10,24 @@ import { OpenResult } from '../services/FileOpener';
 
 const TAG: string = 'EntryAbility';
 
+/*
+ * 这里挂过一轮 UTD 探针，已删。它当时查到的东西值得留个记录，因为
+ * `flex.*` 那个信号很容易被误读：
+ *
+ *   [UTD] .capsule     → flex.zh45depjomnqxa43vnrsq    ← 自定义声明没生效
+ *   [UTD] .bento.html  → flex.zh45depjomjsw45dpfzuhi3lm
+ *   [UTD] .html        → general.html
+ *
+ * `getUniformDataTypeByFilenameExtension()` 在**查不到类型时不报错**，
+ * 而是按入参生成一个 `flex.` 前缀的动态类型返回。所以"返回了东西"不等于
+ * "类型存在" —— 看到 `flex.` 就说明声明那一环没成，skill 里写的 utd
+ * 是在匹配一个不存在的类型。
+ *
+ * 修好之后是：
+ *   [UTD] .capsule     → com.songwupei.lian.capsule
+ *   [UTD] .bento.html  → com.songwupei.lian.bento
+ */
+
 /**
  * 这里挂过三轮临时诊断，都已删：
  *

@@ -24,59 +24,60 @@
             "actions": ["action.system.home"]
           },
           /*
-           * 「打开方式」—— 用户在文件管理器里点开一个文件，选奁。
+           * 「打开方式」+「分享给奁」。
            *
-           * ## 三条踩过的坑，都写在这儿
+           * ## entities 留空是**刻意的**，而且是最关键的一条
            *
-           * **一、`pathRegex` 在这里没用。** 文档里 uris 支持
-           * scheme / host / path / pathStartWith / pathRegex / type / utd，
-           * 但 `path*` 那三个**只在 scheme 和 host 同时存在时才生效**——
-           * 而文件管理器发来的 `file://docs/storage/...` 没有 host。
-           * 所以第一版写的 `pathRegex: ".*\\.capsule$"` 根本没被评估过，
-           * 表现为"分享面板里压根没有奁"。改用 `type` / `utd` 匹配。
+           * Intent 匹配要求 want 里包含 skill 声明的**全部** entities。
+           * 分享面板 / 文件管理器发来的 want **没有** entities，
+           * 所以只要这里写了任何一项 —— 不管写的是 `entity.system.share`
+           * 还是 `entity.system.browsable` —— 都匹配不上，奁就不会出现。
            *
-           * **二、自定义后缀必须先声明 UTD。** `.capsule` 系统不认识，
-           * 文件根本解析不出类型，skill 再怎么写也匹配不上。
-           * 声明在 `resources/rawfile/arkdata/utd/lian.json5`。
+           * 这一条不是从文档里读来的，是**拆了这台设备上两个能正常工作的
+           * 应用**看出来的：
            *
-           * **三、「打开方式」和「分享」必须是两个 skill 对象。**
-           * Intent 匹配要求 want 里包含 skill 声明的**全部** entities，
-           * 把 `browsable` 和 `share` 写在一条里，两个场景都匹配不上 ——
-           * 这是那种"看起来更简洁、实际全废"的改法。
+           *   微信 ChatShareAbility : entities: []  actions: [sendData]
+           *   WPS  DocumentAbility  : entities: []  actions: [viewData, sendData]
            *
-           * ## linkFeature
+           * 两个都留空。
            *
-           * `FileOpen` **大小写敏感**，是文档里给"文件打开"场景的固定值。
+           * ## 匹配维度
+           *
+           * 用 `utd`（不是 `type`，也不是 `pathRegex`）。
+           *
+           * `pathRegex` 那条路走不通：文档里 uris 支持 path / pathStartWith /
+           * pathRegex，但**它们只在 scheme 和 host 同时存在时才被评估** ——
+           * 文件管理器发来的 `file://docs/storage/...` 没有 host，
+           * 那三个字段从头到尾没跑过。
+           *
+           * 下面 uri 里的 `type` 写成了通配（WPS 两个 uri 都这么写）。它匹配
+           * 一切，所以不构成额外约束，写上去只是和那个能工作的样本保持一致。
+           *
+           * **注意：这里不能把那个通配值原样打出来** —— 它是"星号 斜杠 星号"，
+           * 中间那两个字符正好是块注释的结束符，写进注释会把注释提前关掉，
+           * 后面几行注释就变成 JSON 了，报的是 `invalid character '*'`。
+           * 这个坑在上面 `type` 那几行真实踩到过一次。
+           *
+           * ## 自定义 UTD
+           *
+           * `.capsule` 系统不认识 —— 光写 skill 没用，文件解析不出类型就
+           * 没有东西可匹配。类型声明在
+           * `resources/rawfile/arkdata/utd/lian.json5`，安装时进系统注册表。
+           *
+           * ## 两个 utd 都在自定义声明里
+           *
+           * `.bento.html` **不会**落到 `general.html`。实测系统把
+           * `bento.html` 整体当后缀，匹配不上普通的 `.html` 规则，会临时造一个
+           * `flex.*` 动态类型。所以它也得自己声明（见同一个 utd.json5）。
+           *
+           * 这反而更好：匹配变精确了，奁**不会**出现在普通网页文件的
+           * 分享列表里。
            */
           {
-            "entities": ["entity.system.browsable"],
-            "actions": ["ohos.want.action.viewData"],
-            "uris": [
-              {
-                "scheme": "file",
-                "type": "com.songwupei.lian.capsule",
-                "linkFeature": "FileOpen"
-              },
-              {
-                "scheme": "file",
-                "type": "general.html",
-                "linkFeature": "FileOpen"
-              }
-            ]
-          },
-          /*
-           * 「分享给奁」—— 用户在分享面板里选奁。
-           *
-           * 分享场景靠 `utd` 匹配（不是 `type`），并且要 `entity.system.share`。
-           *
-           * `general.html` 这条意味着奁也会出现在**普通网页文件**的分享
-           * 列表里 —— 这是 `.bento.html` 的固有代价：它的后缀就是 `.html`，
-           * 系统认的是 `general.html`，分不出这是不是 bento 文档。
-           * 可以接受：奁本来就是单文件 HTML 应用的容器。
-           */
-          {
-            "entities": ["entity.system.share"],
-            "actions": ["ohos.want.action.sendData"],
+            "actions": [
+              "ohos.want.action.viewData",
+              "ohos.want.action.sendData"
+            ],
             "uris": [
               {
                 "scheme": "file",
@@ -85,7 +86,7 @@
               },
               {
                 "scheme": "file",
-                "utd": "general.html",
+                "utd": "com.songwupei.lian.bento",
                 "maxFileSupported": 1
               }
             ]

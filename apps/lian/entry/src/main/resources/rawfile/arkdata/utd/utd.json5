@@ -1,0 +1,66 @@
+{
+  // 自定义文件类型声明（UTD = Uniform Type Descriptor）。
+  //
+  // 文件名用的是文档里的 `utd.json5`。
+  //
+  // 注意 hvigor 侧**不校验文件名** —— 它只把目录里每个文件过一遍 schema，
+  // 所以叫 `lian.json5` 照样编得过、装得上。而设备侧到底认不认别的名字，
+  // 文档没写。**目前没有证据说必须是这个名字**，改成它是为了让每个可能的
+  // 变量都和官方例子对齐，好把问题范围缩到最小。
+  //
+  // ## 这个文件解决什么
+  //
+  // `.capsule` 是自定义后缀，系统**不认识**它 —— 文件管理器打开一个
+  // `.capsule` 时，它查不到对应的类型，于是不会把任何应用列进「打开方式」，
+  // 分享面板里也不会出现候选。这不是 skills 配错了，是类型根本没登记。
+  //
+  // 登记在这里之后，系统才知道「.capsule 是 com.songwupei.lian.capsule」，
+  // module.json5 里那条 skill 才有东西可匹配。
+  //
+  // ## 路径和校验
+  //
+  // 必须放在 `resources/rawfile/arkdata/utd/` 下（hvigor 的
+  // `getModuleSrcMainResourceRawfileUtdPath()` 拼的就是这个位置），
+  // 目录里每个文件都会被 `customUtds.json` 这个 schema 校验一遍。
+  //
+  // ## 为什么 .bento.html 不在这里
+  //
+  // 它的后缀是 `.html`，系统已经按 `general.html` 认识了 —— 再声明一个
+  // 会撞上标准类型。所以 bento 走 `general.html` 匹配，代价是奁也会出现在
+  // 普通网页文件的「打开方式」里。这个代价可以接受，因为奁本来就是个
+  // 单文件 HTML 应用的容器，说"用奁打开一个 html"是通顺的。
+  "UniformDataTypeDeclarations": [
+    {
+      // TypeId 的约定是 bundleName + 类型名 —— 要全局唯一，
+      // 直接拿 bundleName 开头就不会和别人撞
+      "TypeId": "com.songwupei.lian.capsule",
+      // 官方 FAQ 的例子写的是 general.file（不是 general.object）。
+      // 起初写的 general.object 没生效，改成照抄官方例子。
+      "BelongingToTypes": ["general.file"],
+      "FilenameExtensions": [".capsule"],
+      "MIMETypes": ["application/octet-stream"],
+      "Description": "奁应用包（Capsule 单文件应用）"
+    },
+    {
+      // ## 为什么 .bento.html 要单独声明
+      //
+      // 起初以为它会被系统按 `general.html` 认（后缀是 .html），于是 skill 里
+      // 写 `utd: "general.html"` 去匹配。**实测不是这样**：
+      //
+      //     .html        → general.html
+      //     .bento.html  → flex.zh45depjomjsw45dpfzuhi3lm   ← 动态类型
+      //
+      // 系统把 `bento.html` **整体**当后缀看，没匹配上普通的 `.html` 规则，
+      // 于是临时造了个动态类型。所以 `utd: "general.html"` 那条
+      // **一个 bento 文档都匹配不上**，却会让奁出现在所有普通网页文件的
+      // 分享列表里 —— 两头不讨好。
+      //
+      // 声明这个类型之后，匹配变得精确：只有 `.bento.html` 会命中。
+      "TypeId": "com.songwupei.lian.bento",
+      "BelongingToTypes": ["general.file"],
+      "FilenameExtensions": [".bento.html"],
+      "MIMETypes": ["text/html"],
+      "Description": "奁 · Bento 文档（自包含单文件应用）"
+    }
+  ]
+}

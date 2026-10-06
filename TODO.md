@@ -319,9 +319,56 @@ BentoImporter: 已更新 index.html → bento.app-8789aa18 (1111483 字节)
 首页提示条正确显示，列表正确刷新。正常启动时走的是
 `[分享] 没有分享数据（正常启动）`，不影响原有流程。
 
-**待用户再测一次**：分享面板里现在出不出奁。四个原因都修了，但
-`type` / `utd` / `linkFeature` 哪一个维度真的起作用，只有真机试过才知道 ——
-日志里会打出完整的 want 和 SharedRecord，形状不对就按实际改。
+### 第二次实测仍然失败 —— 真因是自定义 UTD 没注册
+
+改了上面四条之后**还是**不在分享面板里。这次没有继续猜，做了两件事：
+
+**一、拆了这台设备上两个能正常工作的应用。**
+
+```
+微信 ChatShareAbility : entities: []  actions: [sendData]
+WPS  DocumentAbility  : entities: []  actions: [viewData, sendData]
+```
+
+**两个都留空 entities。** 而 Intent 匹配要求 want 里包含 skill 声明的**全部**
+entities —— 分享面板的 want 里没有 entities，所以我写的
+`entity.system.share` / `entity.system.browsable` 直接把匹配卡死了。
+
+**二、加了个能自己验的探针。**
+
+`getUniformDataTypeByFilenameExtension('.capsule')` 问系统"这个后缀你认成什么"：
+
+```
+[UTD] .capsule     → flex.zh45depjomnqxa43vnrsq      ← 不是我们声明的！
+[UTD] .bento.html  → flex.zh45depjomjsw45dpfzuhi3lm
+[UTD] .html        → general.html
+```
+
+**`flex.` 前缀 = 动态类型 = 声明没生效。** 这个信号极易误读 ——
+`getUniformDataTypeByFilenameExtension()` **查不到时不报错**，而是按入参
+生成一个 `flex.*` 返回。所以"有返回值"不等于"类型存在"。skill 里写
+`utd: "com.songwupei.lian.capsule"` 实际是在匹配一个不存在的类型。
+
+修了两处（一起改的，没单独验是哪个起的作用）：文件名 `lian.json5` →
+**`utd.json5`**、`BelongingToTypes` `general.object` → **`general.file`**
+（官方 FAQ 的例子用的是后者）。改完：
+
+```
+[UTD] .capsule     → com.songwupei.lian.capsule      ✓
+[UTD] .bento.html  → com.songwupei.lian.bento        ✓
+[UTD] .html        → general.html
+```
+
+**顺带发现 `.bento.html` 不会落到 `general.html`。** 系统把 `bento.html`
+**整体**当后缀看，匹配不上普通的 `.html` 规则，会造一个 `flex.*`。
+所以原来那条 `utd: "general.html"` 一个 bento 文档都匹配不上，却会让奁
+出现在所有普通网页文件的分享列表里 —— 两头不讨好。
+
+现在给 `.bento.html` 单独声明了类型，匹配变**精确**：只有 `.capsule` 和
+`.bento.html` 会命中，普通 `.html` 不受影响。
+
+**待用户再测一次**：分享面板里现在出不出奁。UTD 注册这一环已经用探针
+确认过了，剩下就是匹配维度对不对。
 
 ---
 
