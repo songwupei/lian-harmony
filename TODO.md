@@ -391,6 +391,13 @@ entities —— 分享面板的 want 里没有 entities，所以我写的
 
 ### 工程债
 
+- **`design-system.css` 的来源要单独考虑** —— 它是从桌面版 Capsule 的
+  `.deb` 里提取的（`usr/bin/capsule-app` 内嵌），**不是自己写的**。
+  本地自己用没问题：应用按这套设计系统写 CSS，宿主提供同一份才能正确渲染。
+  但**要分发奁的话这是别人产品的一部分**，不是公开规范 —— 要么取得许可，
+  要么把尺度 token 按自己的数值重做一套（但那会让应用渲染得和网页版不一样，
+  等于回到 v0.1.8 之前的状态）。
+
 - **`rawfile/samples/` 让 HAP 涨 1.5MB**（bento 文档占 1MB），发布前移除
 - **`DavProbe` 页面**是临时的 —— 收进设置，或保留但去掉「长按打开文件」这个隐藏手势
 - **权限模型** —— `.capsule` 里有 `app_permissions(permission, reason)` 表，
