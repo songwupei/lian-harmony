@@ -6,6 +6,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { CapsuleBridge, BRIDGE_ASYNC_METHODS, BRIDGE_SYNC_METHODS } from '../bridge/CapsuleBridge';
 import { LianHost } from '../services/LianHost';
+import { DownloadHandler } from '../services/DownloadHandler';
 import { appEntryUrl } from '../web/LianScheme';
 import { mimeOf, RouteKind, RouteResult, routeLianUrl, isEntryDocument } from '../web/SchemeRouter';
 import { injectShim } from '../web/ShimInjector';
@@ -48,6 +49,14 @@ struct AppRunner {
    * 立刻失去引用的包装对象，正是这个坑。传进去的必须是这个字段本身。
    */
   private bridge: CapsuleBridge | null = null;
+  /**
+   * 下载接管用的两个对象，**同样必须持有强引用**（理由见上面 bridge 那段）。
+   *
+   * delegate 本身是 ArkWeb 那边的对象，但它的回调闭包指着 handler，
+   * 两个都得活着下载链路才在。
+   */
+  private downloads: DownloadHandler | null = null;
+  private downloadDelegate: webview.WebDownloadDelegate | null = null;
   private ready: boolean = false;
   /** 标记是否已经完成一次"注册后的重新加载"，避免 onControllerAttached 重复触发时反复刷新。 */
   private reloadedAfterRegister: boolean = false;
@@ -151,6 +160,27 @@ struct AppRunner {
           });
           this.controller.registerJavaScriptProxy(
             bridge, 'capsuleBridge', BRIDGE_SYNC_METHODS, BRIDGE_ASYNC_METHODS);
+
+          /*
+           * 接管下载 —— 最后一条导出口。
+           *
+           * 网页里 `<a download>`、`URL.createObjectURL(blob)` 这类**根本不会碰到
+           * 桥接**：ArkWeb 自己就把它们当下载处理了。不接管的话，用户点了导出
+           * 什么都不会发生。原生下载器负责传输（cookie、重定向、blob URL 它
+           * 都处理得了，而这些 rcp 做不到），我们只负责下到哪、下完交给谁。
+           *
+           * 提示用 toast 而不是对话框：下载是用户主动触发的一次性动作，
+           * 不该再拦一个需要点击的框。
+           */
+          const downloads: DownloadHandler = new DownloadHandler(
+            LianHost.get().appContext(), LianHost.get().fileExporter(), this.appId);
+          downloads.setNotify((message: string, ok: boolean): void => {
+            promptAction.showToast({ message: message, duration: 2200 });
+          });
+          this.downloads = downloads;
+          this.downloadDelegate = downloads.delegate();
+          this.controller.setDownloadDelegate(this.downloadDelegate);
+          hilog.info(0x0000, TAG, '下载接管已挂上: %{public}s', this.appId);
           /**
            * 注册完之后必须让页面再加载一次。
            *

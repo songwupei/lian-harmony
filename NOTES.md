@@ -573,6 +573,28 @@ return ok(JSON.stringify({ saved: true, name: 'x', size: 1 }));
 （10 分钟兜底）。**判据是"这次调用要不要等真人"**，不是操作重不重 ——
 一个 700KB 的下载不需要等人，但一个 100 字节的保存需要。
 
+### 9. `onDownloadStart` **不能**接管下载，得用 `WebDownloadDelegate`
+
+两个名字很像，责任完全不同，而且**猜错的那个正好是没用的那个**：
+
+```ts
+// 组件层 web.d.ts —— 只是通知，返回 void，没法取消
+onDownloadStart(callback: Callback<OnDownloadStartEvent>): WebAttribute;
+
+// webview 层 —— 这才是接管点
+controller.setDownloadDelegate(delegate: webview.WebDownloadDelegate);
+```
+
+还有一个能在 SDK 里查半天的地方：`onDownloadStart` 不在
+`@ohos.web.webview.d.ts` 里，它在 **`component/web.d.ts`** —— 组件层的属性，
+和 `@ohos.web.webview` 那个模块是两个文件。
+
+接管的三个回调里，**`onBeforeDownload` 必须调 `item.start(path)`**，
+否则任务就停在那儿了 —— 它是个"要不要下、下到哪"的钩子，不表态等于放弃。
+
+**另：delegate 和 handler 都要持有强引用**，理由和 `bridge` 那段一样
+（ArkWeb 只持弱引用，GC 掉就是"什么都不发生"，而且不报错）。
+
 ---
 
 ## 四之四、`.capsule` 的完整格式

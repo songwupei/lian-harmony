@@ -1,11 +1,20 @@
 # TODO
 
-**更新时间**：2026-10-06 15:30
-**状态**：bento 运行时更新 ✅、导出 ✅（bento 自己的保存 + `.capsule` 打包）。
+**更新时间**：2026-10-06 15:40
+**状态**：bento 运行时更新 ✅、导出 ✅（三条出口全通）。
+
+导出的三条路径现在都工作了：
+
+| 触发方式 | 走哪条 | 状态 |
+|---|---|---|
+| 应用调 `capsule.file.save()` | 桥接 `fileSave` → 系统保存框 | ✅ |
+| 网页调 `showSaveFilePicker()` | 垫片接管 → 同上 | ✅ |
+| `<a download>` / blob 下载 | 原生下载器 → 同上 | ✅ |
+| 长按卡片 → 导出 | 容器打包 → 同上 | ✅ |
 
 恢复步骤见 `HANDOFF.md` 第一节。
 
-**还没做的**：`.capsule` 里的资产、`onDownloadStart` 接管、坚果云同步。
+**还没做的**：`.capsule` 里的资产、坚果云同步。
 
 ---
 
@@ -171,16 +180,41 @@ app_ui.html 与容器的 index.html                  → 逐字节相同
   不是"已经支持了"
 - **`app_permissions` 永远是空表** —— 文档里没有对应的权限模型设计
 
-### 还没做：`onDownloadStart` 接管
+### 下载接管 —— 也做完了（最后一条导出口）
 
-任何 H5 触发 `<a download>` / blob 下载走这条。目前只有显式的保存调用
-（`capsule.file.save` / `showSaveFilePicker`）能导出。
+网页里 `<a download>`、`URL.createObjectURL(blob)` 这类**根本不会碰到桥接** ——
+ArkWeb 自己就把它们当下载处理了。这是最后一条，现在也接上了。
 
-**顺带发现**：`filesDir` 里躺着几个 1.1MB 的残file
-（`Untitled.bento.bento.html.crswap` 之类，3.3MB）。`.crswap` 是 Chromium
-实现 `createWritable()` 时先写交换文件、`close()` 时原子改名用的 ——
-说明**加垫片之前 ArkWeb 部分实现了 `showSaveFilePicker`**：数据写完了，
-卡在"没有用户手势"那一步的改名上。接 `onDownloadStart` 时这条线索有用。
+**用的是 `WebDownloadDelegate`，不是 `onDownloadStart`。** 后者在组件层是个
+只读的 `Callback<OnDownloadStartEvent>`（返回 void），**没有取消能力**，
+只能被告知；真正的接管点是 `controller.setDownloadDelegate()`。
+
+流程：`onBeforeDownload` 把任务转给原生下载器落到容器暂存目录 →
+`onDownloadFinish` 拿现成文件调 `FileExporter.saveExisting()` 问位置。
+
+**为什么用原生下载器而不是 rcp**：ArkWeb 交给 delegate 的是已经解析好的请求 ——
+cookie、referer、重定向它都处理得了，而 **`blob:` 的内容只存在于渲染进程，
+容器侧根本没有地址可抓**。所以只能让它去下，我们只管"下到哪、下完交给谁"。
+
+真机验证（用 `runJavaScript` 在页面里造一个 blob 下载，那是最难的一种）：
+
+```
+AppRunner:  [下载测试] 页面返回: "clicked"
+DownloadHandler: 下载开始 lian-download-probe.txt → cache/download/com.example.demo/muwd45ym_ba78dd53
+FileExporter:    已导出 lian-download-probe.txt（20 字节）
+```
+
+保存框里显示的是**原始文件名**（`lian-download-probe.txt`），不是我们的临时
+落盘名 —— 两者分开存：落盘名要唯一（同一页连点两次不能互相覆盖），显示名要好看。
+
+### 一个次要发现
+
+`filesDir` 里躺着几个 1.1MB 的残file（`Untitled.bento.bento.html.crswap` 之类，
+3.3MB）。`.crswap` 是 Chromium 实现 `createWritable()` 时先写交换文件、
+`close()` 时原子改名用的 —— 说明**加垫片之前 ArkWeb 部分实现了
+`showSaveFilePicker`**：数据写完了，卡在"没有用户手势"那一步的改名上。
+
+文件没清（它们能说明上面这件事），但卸载应用就没了。
 
 ---
 

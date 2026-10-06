@@ -93,8 +93,40 @@ export class FileExporter {
     writeAll(tmp, bytes.buffer as ArrayBuffer);
     hilog.info(0x0000, TAG, '已暂存 %{public}s（%{public}d 字节）',
       safe, bytes.byteLength);
+    return this.place(safe, tmp, bytes.byteLength);
+  }
 
-    // ---- 问用户存到哪 ----
+  /**
+   * 把一个**已经在容器沙箱里**的文件存到用户选的位置。
+   *
+   * 给下载接管用：原生下载器已经把文件写到沙箱了，再拷进暂存目录纯属浪费
+   * （大文件就是两倍磁盘流量）。所以这条直接拿现成的路径去问位置。
+   *
+   * 那个文件**用完会被删掉** —— 它是容器自己下载的中间产物，不是用户的。
+   */
+  async saveExisting(name: string, srcPath: string): Promise<SaveOutcome> {
+    const safe: string = safeName(name);
+    let size: number = 0;
+    try {
+      size = fs.statSync(srcPath).size;
+    } catch (err) {
+      throw new Error(`读不到下载好的文件：${explainFsError(err as Object)}`);
+    }
+    if (size > MAX_BYTES) {
+      removeQuietly(srcPath);
+      throw new Error(`文件太大（${mb(size)}MB），单次导出上限 ${mb(MAX_BYTES)}MB`);
+    }
+    return this.place(safe, srcPath, size);
+  }
+
+  /**
+   * 问用户存到哪，然后把准备好的文件拷过去。两条入口共用这一段。
+   *
+   * `source` 用完就删 —— 它要么是暂存副本，要么是下载的中间产物，
+   * 都不是用户的文件。删不掉只记日志：文件已经安全落到用户选的位置了，
+   * 沙箱里多一个残file不该让整次导出看起来失败。
+   */
+  private async place(safe: string, source: string, size: number): Promise<SaveOutcome> {
     let uri: string = '';
     try {
       const opts: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
@@ -109,32 +141,31 @@ export class FileExporter {
         uri = uris[0];
       }
     } catch (err) {
-      removeQuietly(tmp);
+      removeQuietly(source);
       hilog.error(0x0000, TAG, '保存框失败: %{public}s', describe(err));
       throw new Error(`打不开保存位置：${explainFsError(err as Object)}`);
     }
 
     if (uri.length === 0) {
-      removeQuietly(tmp);
+      removeQuietly(source);
       hilog.info(0x0000, TAG, '用户取消了保存');
-      return { saved: false, name: safe, uri: '', size: bytes.byteLength };
+      return { saved: false, name: safe, uri: '', size: size };
     }
 
     // ---- 拷到用户选的位置 ----
     // 必须走 openSync(uri) + fd：选择器给的是 URI，fs 的路径接口喂 URI 会
     // 报 13900002（"没有那个文件"），而文件其实在，只是那条路径对应用不可见。
     try {
-      writeAll(uri, readAllBytes(tmp));
+      writeAll(uri, readAllBytes(source));
     } catch (err) {
-      removeQuietly(tmp);
+      removeQuietly(source);
       hilog.error(0x0000, TAG, '写入目标失败: %{public}s', describe(err));
       throw new Error(`写入失败：${explainFsError(err as Object)}`);
     }
 
-    removeQuietly(tmp);
-    hilog.info(0x0000, TAG, '已导出 %{public}s（%{public}d 字节）',
-      safe, bytes.byteLength);
-    return { saved: true, name: safe, uri: uri, size: bytes.byteLength };
+    removeQuietly(source);
+    hilog.info(0x0000, TAG, '已导出 %{public}s（%{public}d 字节）', safe, size);
+    return { saved: true, name: safe, uri: uri, size: size };
   }
 }
 
