@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RdbManager } from '../db/RdbManager';
 import { WriteBatcher } from '../db/WriteBatcher';
-import { AppRegistry } from './AppRegistry';
+import { AppRegistry, AppManifest } from './AppRegistry';
 import { CapsuleBridge } from '../bridge/CapsuleBridge';
 import { CollectionApi } from '../bridge/CollectionApi';
 import { AssetApi } from '../bridge/AssetApi';
@@ -13,6 +13,7 @@ import { BentoImporter } from './BentoImporter';
 import { ImportOutcome } from './CapsuleImporter';
 import { FileOpener } from './FileOpener';
 import { BentoUpdater } from './BentoUpdater';
+import { FileExporter } from './FileExporter';
 
 /**
  * 容器进程级的共享状态。
@@ -39,6 +40,9 @@ export class LianHost {
   private bento: BentoImporter | null = null;
   private opener: FileOpener | null = null;
   private bentoUpdate: BentoUpdater | null = null;
+  /** 导出器。字段名去掉 er 后缀，和同名的 getter 拉开距离 —— ArkTS 里
+   *  字段和方法共用一个命名空间，撞了会报 Duplicate identifier。 */
+  private exporter: FileExporter | null = null;
   private ready: boolean = false;
 
   static get(): LianHost {
@@ -64,6 +68,7 @@ export class LianHost {
     this.bento = new BentoImporter(context, this.appRegistry);
     this.opener = new FileOpener(context, this.importer, this.bento);
     this.bentoUpdate = new BentoUpdater(this.appRegistry);
+    this.exporter = new FileExporter(context);
     await this.appRegistry.seedBuiltins();
     // 自动导入 filesDir/import/ 与 rawfile/samples/ 下待处理的外来应用。
     // 放在启动时而不是只在点按钮时跑，用户就只需要把文件放进去再重开应用。
@@ -152,13 +157,29 @@ export class LianHost {
     return this.localStore;
   }
 
+  /** 把 H5 产生的文件导出到用户选的位置。 */
+  fileExporter(): FileExporter {
+    if (this.exporter === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.exporter;
+  }
+
   /** 为某个应用造一个桥接实例。appId 是唯一可信来源，H5 无法覆盖。 */
   makeBridge(appId: string): CapsuleBridge {
     if (this.collections === null || this.assets === null || this.meta === null ||
-      this.localStore === null) {
+      this.localStore === null || this.exporter === null) {
       throw new Error('LianHost 尚未初始化');
     }
+    // 应用名传给桥接：导出时 H5 报"没有标题"，容器这边有 —— 见 betterName
+    let name: string = '';
+    if (this.appRegistry !== null) {
+      const m: AppManifest | null = this.appRegistry.readManifest(appId);
+      if (m !== null) {
+        name = m.name;
+      }
+    }
     return new CapsuleBridge(appId, this.rdb, this.collections, this.assets,
-      this.meta, this.localStore);
+      this.meta, this.localStore, this.exporter, name);
   }
 }

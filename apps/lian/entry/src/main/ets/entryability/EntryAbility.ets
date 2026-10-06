@@ -9,15 +9,16 @@ import { Theme } from '../services/Theme';
 const TAG: string = 'EntryAbility';
 
 /**
- * 网络诊断曾经临时挂在这里（启动即跑，结果进 hilog）。
+ * 这里挂过两轮临时诊断，都已删：
  *
- * 那是为了查"bento 更新失败" —— 走界面要长按进探针页再点按钮，而真机在两步
- * 之间被拿起来一次，应用就被切到后台，自检根本没跑成。**依赖"人不去碰手机"
- * 的验证方式本身就是不可靠的**，所以改成启动即跑。
+ * 1. **网络自检**（查"bento 更新失败"）—— 结论是 rcp 正常、`bento.page`
+ *    可达，那次失败是瞬时的网络故障。自检本身留在 `pages/DavProbe.ets`。
+ * 2. **导出承重假设**（查 `DocumentViewPicker.save()` 要不要用户手势）——
+ *    结论是**不要**，从 `onCreate` 直接调都能弹出保存框。这个结论让
+ *    "H5 调用 → 过桥 → 弹框"这条链成立，见 `FileExporter` 的类注释。
  *
- * 查完了，结论是：rcp 正常、bento.page 可达、`update()` 全路径正确，
- * 那次失败是**瞬时的网络故障**。诊断代码已删 —— 网络自检本身留在
- * `pages/DavProbe.ets` 里（那里是它该待的地方）。
+ * 两次都是**先验假设再写代码**。这个项目里凡是有"某条 API 到底能不能用"
+ * 的疑问，装机成本远低于猜错方向后返工的成本。
  */
 export default class EntryAbility extends UIAbility {
   onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {

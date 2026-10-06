@@ -1,10 +1,11 @@
 import { relationalStore } from '@kit.ArkData';
 import { RdbManager } from '../db/RdbManager';
-import { errMessage, ok } from './Payload';
+import { errMessage, ok, fail } from './Payload';
 import { CollectionApi } from './CollectionApi';
 import { AssetApi } from './AssetApi';
 import { MetaApi } from './MetaApi';
 import { LocalStorageApi } from './LocalStorageApi';
+import { FileExporter, SaveOutcome } from '../services/FileExporter';
 
 /**
  * 结果送达函数：由宿主注入，负责把结果送回 H5。
@@ -12,6 +13,13 @@ import { LocalStorageApi } from './LocalStorageApi';
  * `window.__capsuleDeliver(id, json)`。
  */
 export type Delivery = (callbackId: string, json: string) => void;
+
+/** `fileSave` 的入参。字段都可选 —— 解析后再逐项校验，缺什么报什么。 */
+interface SaveRequest {
+  name?: string;
+  mime?: string;
+  data?: string;
+}
 
 /**
  * 注入到 H5 的桥接对象，全局名 `capsuleBridge`。
@@ -44,18 +52,24 @@ export class CapsuleBridge {
   private assets: AssetApi;
   private meta: MetaApi;
   private localStore: LocalStorageApi;
+  private exporter: FileExporter;
+  /** 应用显示名。导出时用来顶替 H5 给的占位名，见 betterName。 */
+  private appName: string;
   private db: RdbManager;
   /** 宿主注入。默认丢弃，避免未接线时抛异常掩盖真正的错误。 */
   private delivery: Delivery = (_id: string, _json: string): void => {};
 
   constructor(appId: string, db: RdbManager, collections: CollectionApi,
-    assets: AssetApi, meta: MetaApi, localStore: LocalStorageApi) {
+    assets: AssetApi, meta: MetaApi, localStore: LocalStorageApi,
+    exporter: FileExporter, appName: string) {
     this.appId = appId;
     this.db = db;
     this.collections = collections;
     this.assets = assets;
     this.meta = meta;
     this.localStore = localStore;
+    this.exporter = exporter;
+    this.appName = appName;
   }
 
   /** 由 AppRunner 在注册前调用，接上回传通道。 */
@@ -121,6 +135,87 @@ export class CapsuleBridge {
 
   assetDeleteAll(payload: string, callbackId: string): void {
     this.dispatch(callbackId, this.assets.deleteAll(this.appId, payload));
+  }
+
+  // ---------- 导出 ----------
+
+  /**
+   * 把 H5 产生的文件存到用户选的位置。
+   *
+   * payload: `{ name, mime, data }`，data 是 **base64**。
+   *
+   * 为什么走 base64 而不是别的：桥接只能传字符串，而这里要传的可能是任意
+   * 二进制（图片、PDF、SQLite 文件）。base64 是唯一能把任意字节可靠塞进
+   * JSON 字符串的办法。代价是 4/3 的体积和一次编解码 —— 见 FileExporter
+   * 里的体积上限说明。
+   *
+   * mime 现在没用到，但留在协议里：将来要在保存框上做类型过滤时得靠它，
+   * 那时候再改协议就意味着 H5 和容器要同时升级。
+   */
+  fileSave(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.doSave(payload));
+  }
+
+  private async doSave(payload: string): Promise<string> {
+    let name: string = 'export.bin';
+    let data: string = '';
+    try {
+      const req: SaveRequest = JSON.parse(payload) as SaveRequest;
+      if (req.name !== undefined && req.name !== null && req.name.length > 0) {
+        name = req.name;
+      }
+      if (req.data !== undefined && req.data !== null) {
+        data = req.data;
+      }
+    } catch (err) {
+      return fail('bad_request', 'fileSave 的 payload 解析不了');
+    }
+    if (data.length === 0) {
+      return fail('bad_request', 'fileSave 没有内容可存');
+    }
+
+    const r: SaveOutcome = await this.exporter.saveBase64(this.betterName(name), data);
+    // **必须裹信封。** 垫片只解 `{ok:true, data}` 这一种形状，返回裸对象会被
+    // 判成"桥接拒绝了这次调用" —— 真机上就踩到了：文件其实存下来了
+    // （文件管理器里能看到），但应用收到的是错误，于是它认为自己没保存成功，
+    // "未保存"标记一直挂着。**存了却告诉应用没存**，比存失败还糟。
+    return ok(JSON.stringify(r));
+  }
+
+  /**
+   * H5 给的**占位**文件名换成容器知道的名字。
+   *
+   * bento 传的是 `Untitled.bento.html` —— 它是自包含文档，标题存在文档数据里，
+   * 而执行保存的那段代码只知道自己没有标题。于是用户点保存，保存框里写着
+   * "Untitled"，存下来之后在文件管理器里根本认不出是哪份课件。
+   *
+   * 容器知道名字（就是首页上显示的那个），在这儿补上。
+   *
+   * **只在明确是占位符时才换。** 应用真给了名字就用它的 —— 那是它对自己
+   * 文件的判断，容器不该替它做主。判据写得保守：整个主文件名恰好等于
+   * 一个已知的占位词才算。
+   */
+  private betterName(name: string): string {
+    if (this.appName.length === 0) {
+      return name;
+    }
+    const dot: number = name.indexOf('.');
+    const base: string = (dot >= 0 ? name.substring(0, dot) : name).trim();
+    if (base.length === 0) {
+      return name;
+    }
+    const low: string = base.toLowerCase();
+    const PLACEHOLDERS: string[] = [
+      'untitled', 'unnamed', 'document', '无标题', '未命名', '新建文档'
+    ];
+    for (let i = 0; i < PLACEHOLDERS.length; i++) {
+      if (low === PLACEHOLDERS[i]) {
+        // 后缀整段保留 —— `.bento.html` 是双后缀，切错了系统就不知道
+        // 该用什么打开它
+        return this.appName + name.substring(dot >= 0 ? dot : name.length);
+      }
+    }
+    return name;
   }
 
   // ---------- localStorage 镜像 ----------
@@ -270,6 +365,7 @@ export const BRIDGE_SYNC_METHODS: string[] = [
   'assetAdd', 'assetList', 'assetDelete', 'assetDeleteAll',
   'metaGet', 'metaSet', 'metaRemove',
   'lsSet', 'lsRemove', 'lsClear',
+  'fileSave',
   'infoSync', 'diagnostics',
   'syncIsConfigured', 'syncExport', 'syncList', 'syncImport', 'peerSend'
 ];
