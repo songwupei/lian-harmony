@@ -263,9 +263,52 @@ application/bento+json 第一次出现在第 3559 字节
 
 改成 **16KB**（不能按实测的 3559 卡着来 —— 标记位置取决于 `<head>` 有多长）。
 
-### 已真机验证 / 待验证
+### 第一次实测失败，找到四个原因
 
-用 `aa start -U <uri>` 模拟分享（绕开分享面板，直接测 want 链路）：
+用户实测：**分享面板里没有奁**。查完是四个独立的错，每个都足够让匹配失败：
+
+**一、`pathRegex` 在没有 host 时不生效。**
+
+文档里 uris 支持 `scheme` / `host` / `path` / `pathStartWith` / `pathRegex` /
+`type` / `utd`，但 **`path*` 那三个只在 scheme 和 host 同时存在时才被评估** ——
+而文件管理器发来的 `file://docs/storage/...` **没有 host**。所以第一版写的
+`pathRegex: ".*\\.capsule$"` 从头到尾没跑过。
+
+**二、自定义后缀必须先声明 UTD。**
+
+`.capsule` 系统不认识 —— 文件解析不出类型，skill 写得再对也没有东西可匹配。
+必须声明在 `resources/rawfile/arkdata/utd/*.json5`（hvigor 的
+`getModuleSrcMainResourceRawfileUtdPath()` 拼的就是这个路径，目录下每个文件
+都会被 `customUtds.json` 校验）。schema 在 SDK 里：
+`toolchains/modulecheck/customUtds.json`。
+
+**三、「打开方式」和「分享」必须是两个 skill 对象。**
+
+Intent 匹配要求 want 里包含 skill 声明的**全部** entities。把
+`entity.system.browsable`（打开方式）和 `entity.system.share`（分享面板）
+写在一条里，两个场景都匹配不上 —— 这是那种"看起来更简洁、实际全废"的改法。
+
+**四、分享进来的 uri 不在 `want.uri` 里。**
+
+- 「打开方式」（`viewData`）：uri 直接就在 `want.uri`
+- 「分享面板」（`sendData`）：`want.uri` 是**空的**，文件在
+  `systemShare.getSharedData(want)` 返回的 `SharedRecord[]` 里，而且**是异步的**
+
+只处理前一种的话，分享进来的文件表现为"打开了奁但什么都没发生"，
+日志里连 uri 都是空的 —— 很容易往"skill 没配好"的方向白查。
+
+### `.bento.html` 的固有代价
+
+它的后缀是 `.html`，系统按 `general.html` 认，再声明一个自定义 UTD 会和标准
+类型撞。所以只能拿 `general.html` 去匹配 —— 代价是**奁也会出现在普通网页
+文件的打开方式里**。
+
+这个代价可以接受：奁本来就是单文件 HTML 应用的容器，"用奁打开一个 html"
+是通顺的。但要知道这不是 bug。
+
+### 已真机验证
+
+用 `aa start -U <uri>` 模拟（绕开分享面板，直接测 want 链路）：
 
 ```
 [分享] uri=/data/storage/el2/.../apps/bento.app-8789aa18/index.html
@@ -273,16 +316,12 @@ BentoImporter: 已更新 index.html → bento.app-8789aa18 (1111483 字节)
 [分享] 结果: 已更新文档「汉字笔画与运笔方法 · …」
 ```
 
-首页提示条正确显示，列表正确刷新。
+首页提示条正确显示，列表正确刷新。正常启动时走的是
+`[分享] 没有分享数据（正常启动）`，不影响原有流程。
 
-**待用户实测**：分享面板 / 打开方式里**到底出不出奁**。这取决于两件我验不了的事：
-
-1. `pathRegex` 是不是真的作用在文件管理器发来的 `file://` URI 上
-2. 文件管理器的「分享」用的 action 是 `viewData` 还是 `sendData`、uri 放在
-   `want.uri` 还是 `parameters` 里
-
-`captureIncoming()` 会把整个 want 打进日志（action / uri / type），
-所以试一次就能知道实际形状 —— 不用再猜。
+**待用户再测一次**：分享面板里现在出不出奁。四个原因都修了，但
+`type` / `utd` / `linkFeature` 哪一个维度真的起作用，只有真机试过才知道 ——
+日志里会打出完整的 want 和 SharedRecord，形状不对就按实际改。
 
 ---
 

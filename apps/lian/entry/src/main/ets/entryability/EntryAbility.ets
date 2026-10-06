@@ -1,5 +1,6 @@
 import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
+import { systemShare } from '@kit.ShareKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { registerLianScheme } from '../web/LianScheme';
@@ -24,7 +25,7 @@ const TAG: string = 'EntryAbility';
  */
 export default class EntryAbility extends UIAbility {
   /**
-   * 分享进来时带的文件。
+   * 外部递进来的文件（分享 / 打开方式）。
    *
    * 要存着是因为**时序**：`onCreate` 的时候 `LianHost.init()` 还没跑完
    * （它是异步的），这时读不到应用注册表也开不了文件。所以先记下 URI，
@@ -42,7 +43,8 @@ export default class EntryAbility extends UIAbility {
       hilog.error(0x0000, TAG, '配色初始化失败: %{public}s', JSON.stringify(err));
     });
 
-    this.captureIncoming(_want);
+    // 解析和初始化并行跑 —— 两个都不快，串起来会白等一轮
+    this.resolveIncoming(_want);
 
     LianHost.get().init(this.context).then(() => {
       hilog.info(0x0000, TAG, '容器就绪');
@@ -53,35 +55,65 @@ export default class EntryAbility extends UIAbility {
   }
 
   /**
-   * 应用**已经在后台**时又被分享进来一个文件 —— 走这里，不走 `onCreate`。
+   * 应用**已经在后台**时又被递进来一个文件 —— 走这里，不走 `onCreate`。
    *
    * 少了这个回调，第二次以后的分享会"打开奁但什么都不发生"：
    * 应用是复用的，不会再走一遍创建流程。这个症状很容易被当成
    * "分享功能只有第一次好使"。
    */
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
-    this.captureIncoming(want);
-    this.drainIncoming();
+    this.resolveIncoming(want);
   }
 
   /**
-   * 记下 want 里带的文件。
+   * 从 want 里把文件的 URI 解出来。
    *
-   * **整个 want 都打进日志**：分享面板实际发的是什么形状（action 是
-   * `viewData` 还是 `sendData`、uri 在 `want.uri` 还是在 `parameters` 里），
-   * SDK 文档没有权威说法，只有真机日志能回答。先记全 —— 将来要按别的形状
-   * 匹配时，不用再让人重来一遍。
+   * ## 两个入口，URI 在两个完全不同的地方
+   *
+   * **「打开方式」**（`viewData`）：uri 直接就在 `want.uri` 里，同步可得。
+   *
+   * **「分享面板」**（`sendData`）：`want.uri` 是**空的**。文件在
+   * `systemShare.getSharedData(want)` 返回的 `SharedRecord` 列表里，
+   * 而且这个调用是**异步**的。
+   *
+   * 只处理前一种的话，分享进来的文件会"打开了奁但什么都没发生" ——
+   * 而且日志里连 uri 都是空的，很容易往"skill 没配好"的方向查。
    */
-  private captureIncoming(want: Want): void {
-    const uri: string = want.uri !== undefined ? want.uri : '';
-    hilog.info(0x0000, TAG,
-      '[分享] action=%{public}s uri=%{public}s type=%{public}s',
-      want.action !== undefined ? want.action : '(无)',
-      uri,
+  private resolveIncoming(want: Want): void {
+    const direct: string = want.uri !== undefined ? want.uri : '';
+    hilog.info(0x0000, TAG, '[分享] action=%{public}s uri=%{public}s type=%{public}s',
+      want.action !== undefined ? want.action : '(无)', direct,
       want.type !== undefined ? want.type : '(无)');
-    if (uri.length > 0) {
-      this.incomingUri = uri;
+
+    if (direct.length > 0) {
+      this.incomingUri = direct;
+      this.drainIncoming();
+      return;
     }
+
+    systemShare.getSharedData(want).then((data: systemShare.SharedData) => {
+      const records: systemShare.SharedRecord[] = data.getRecords();
+      hilog.info(0x0000, TAG, '[分享] getSharedData 拿到 %{public}d 条记录',
+        records.length);
+      for (let i = 0; i < records.length; i++) {
+        // 先取到局部变量再判空：ArkTS 不会跨三元表达式保留
+        // `records[i].uri` 这种索引访问的类型收窄，写成一句会报
+        // "Type 'string | undefined' is not assignable to type 'string'"
+        const raw: string | undefined = records[i].uri;
+        const u: string = raw !== undefined ? raw : '';
+        hilog.info(0x0000, TAG, '[分享] 记录 %{public}d: utd=%{public}s uri=%{public}s',
+          i, records[i].utd, u);
+        if (u.length > 0) {
+          this.incomingUri = u;
+          this.drainIncoming();
+          return;
+        }
+      }
+    }).catch((err: BusinessError) => {
+      // 不是分享进来的 want 时这里会抛 —— 那是正常启动，不是错误。
+      // 用 info 而不是 error：把正常情况记成错误会淹没真正的问题。
+      hilog.info(0x0000, TAG, '[分享] 没有分享数据（正常启动）');
+    });
   }
 
   /**

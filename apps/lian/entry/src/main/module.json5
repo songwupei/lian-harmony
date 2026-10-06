@@ -23,29 +23,71 @@
             "entities": ["entity.system.home"],
             "actions": ["action.system.home"]
           },
+          /*
+           * 「打开方式」—— 用户在文件管理器里点开一个文件，选奁。
+           *
+           * ## 三条踩过的坑，都写在这儿
+           *
+           * **一、`pathRegex` 在这里没用。** 文档里 uris 支持
+           * scheme / host / path / pathStartWith / pathRegex / type / utd，
+           * 但 `path*` 那三个**只在 scheme 和 host 同时存在时才生效**——
+           * 而文件管理器发来的 `file://docs/storage/...` 没有 host。
+           * 所以第一版写的 `pathRegex: ".*\\.capsule$"` 根本没被评估过，
+           * 表现为"分享面板里压根没有奁"。改用 `type` / `utd` 匹配。
+           *
+           * **二、自定义后缀必须先声明 UTD。** `.capsule` 系统不认识，
+           * 文件根本解析不出类型，skill 再怎么写也匹配不上。
+           * 声明在 `resources/rawfile/arkdata/utd/lian.json5`。
+           *
+           * **三、「打开方式」和「分享」必须是两个 skill 对象。**
+           * Intent 匹配要求 want 里包含 skill 声明的**全部** entities，
+           * 把 `browsable` 和 `share` 写在一条里，两个场景都匹配不上 ——
+           * 这是那种"看起来更简洁、实际全废"的改法。
+           *
+           * ## linkFeature
+           *
+           * `FileOpen` **大小写敏感**，是文档里给"文件打开"场景的固定值。
+           */
           {
-            // 「分享给奁」/「打开方式」。
-            //
-            // 和「＋ 打开文件」是两个入口：那个要用户先进奁，这个要用户
-            // 先在文件管理器里找到文件。两条最后都汇到 FileOpener.openUri()。
-            //
-            // **用 pathRegex 而不是 `type: "*/*"`。** module.json5 的 uris 只
-            // 支持 scheme / host / path / pathRegex / type / utd —— 没有按
-            // 文件后缀匹配的字段，所以只能正则匹配路径结尾。放宽成 */* 的话，
-            // 奁会出现在**每一个**文件的打开方式里，那是骚扰。
-            //
-            // 匹配不上的失败方式是"不出现"，比"出现但打不开"好得多。
-            "actions": [
-              "ohos.want.action.viewData",
-              "ohos.want.action.sendData"
-            ],
             "entities": ["entity.system.browsable"],
+            "actions": ["ohos.want.action.viewData"],
             "uris": [
-              // 文件管理器给的通常是 file://；某些来源（内容提供者）会是 content://
-              { "scheme": "file", "pathRegex": ".*\\.capsule$" },
-              { "scheme": "file", "pathRegex": ".*\\.bento\\.html$" },
-              { "scheme": "content", "pathRegex": ".*\\.capsule$" },
-              { "scheme": "content", "pathRegex": ".*\\.bento\\.html$" }
+              {
+                "scheme": "file",
+                "type": "com.songwupei.lian.capsule",
+                "linkFeature": "FileOpen"
+              },
+              {
+                "scheme": "file",
+                "type": "general.html",
+                "linkFeature": "FileOpen"
+              }
+            ]
+          },
+          /*
+           * 「分享给奁」—— 用户在分享面板里选奁。
+           *
+           * 分享场景靠 `utd` 匹配（不是 `type`），并且要 `entity.system.share`。
+           *
+           * `general.html` 这条意味着奁也会出现在**普通网页文件**的分享
+           * 列表里 —— 这是 `.bento.html` 的固有代价：它的后缀就是 `.html`，
+           * 系统认的是 `general.html`，分不出这是不是 bento 文档。
+           * 可以接受：奁本来就是单文件 HTML 应用的容器。
+           */
+          {
+            "entities": ["entity.system.share"],
+            "actions": ["ohos.want.action.sendData"],
+            "uris": [
+              {
+                "scheme": "file",
+                "utd": "com.songwupei.lian.capsule",
+                "maxFileSupported": 1
+              },
+              {
+                "scheme": "file",
+                "utd": "general.html",
+                "maxFileSupported": 1
+              }
             ]
           }
         ]

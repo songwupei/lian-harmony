@@ -6,8 +6,8 @@
     // 好处是每次补丁版正好 +1，肉眼能对上，也不用维护一张换算表。
     //   0.1.0 → 1000    0.1.1 → 1001    0.2.0 → 2000
     // HarmonyOS 要求它只能增不能减，改版本时两个字段一起改。
-    "versionCode": 1005,
-    "versionName": "0.1.5",
+    "versionCode": 1006,
+    "versionName": "0.1.6",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }
