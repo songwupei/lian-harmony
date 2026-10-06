@@ -1,9 +1,11 @@
 # TODO
 
-**更新时间**：2026-10-06 13:50
-**状态**：bento 运行时更新 ✅、**导出 ✅**（bento 自己的保存流程已能工作）。
+**更新时间**：2026-10-06 15:30
+**状态**：bento 运行时更新 ✅、导出 ✅（bento 自己的保存 + `.capsule` 打包）。
 
 恢复步骤见 `HANDOFF.md` 第一节。
+
+**还没做的**：`.capsule` 里的资产、`onDownloadStart` 接管、坚果云同步。
 
 ---
 
@@ -136,11 +138,49 @@ Untitled.bento.html  →  汉字笔画与运笔方法 · 一年级上册硬笔�
 - `resources/rawfile/v1/capsule-shim.js` — `showSaveFilePicker` 接管 +
   `capsule.file.save(name, content)` 公开 API
 
-### 还没做的两条导出路径
+### `.capsule` 导出 —— 也做完了
 
-- **`.capsule` 导出** —— 打包 `index.html` + 从 SQLite 导出的数据。
-  底层机制已经有了，缺的是打包逻辑
-- **`onDownloadStart` 接管** —— 任何 H5 触发 `<a download>` / blob 下载走这条
+长按应用卡片 → 导出。规则是**"导出给你的是你当初导入的那种文件"**：
+
+| 应用格式 | 导出成 |
+|---|---|
+| `.capsule` | `.capsule`（界面 + 存档打包回一个 SQLite 库） |
+| `.bento.html` | `.bento.html`（就是它自己那份自包含文档） |
+| 内置应用 | `.html` |
+
+用户只需要记一件事：导入什么，就能导出什么。
+
+### 真机验证的方法值得记一笔
+
+导出的文件落在用户选的位置（`Documents/`），而 `hdc` 以 shell 身份**读不到**
+那儿 —— **一个没法检查的导出等于没验过**。所以测试时改成写进应用沙箱
+（shell 能读不能写），拉回电脑上用 `sqlite3` 逐项对照原文件：
+
+```
+PRAGMA integrity_check                          → ok
+.schema 与 电梯小司机.capsule 逐字 diff          → 完全一致（8 张表全在）
+doc_storage 值                                  → 与原件相同（且反转义正确）
+app_ui.html 与容器的 index.html                  → 逐字节相同
+```
+
+### `.capsule` 导出的已知缺口
+
+- **资产没导出**。`.capsule` 还有 `app_assets` / `doc_assets` / `doc_asset_blobs`
+  三张表存二进制附件，容器这边对应 `filesDir/assets/<appId>/`。**表建出来了
+  但是空的** —— 用到 `assets.add` 的应用导出后会少附件。这是个已知缺口，
+  不是"已经支持了"
+- **`app_permissions` 永远是空表** —— 文档里没有对应的权限模型设计
+
+### 还没做：`onDownloadStart` 接管
+
+任何 H5 触发 `<a download>` / blob 下载走这条。目前只有显式的保存调用
+（`capsule.file.save` / `showSaveFilePicker`）能导出。
+
+**顺带发现**：`filesDir` 里躺着几个 1.1MB 的残file
+（`Untitled.bento.bento.html.crswap` 之类，3.3MB）。`.crswap` 是 Chromium
+实现 `createWritable()` 时先写交换文件、`close()` 时原子改名用的 ——
+说明**加垫片之前 ArkWeb 部分实现了 `showSaveFilePicker`**：数据写完了，
+卡在"没有用户手势"那一步的改名上。接 `onDownloadStart` 时这条线索有用。
 
 ---
 

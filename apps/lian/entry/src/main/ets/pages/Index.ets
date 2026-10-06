@@ -8,8 +8,14 @@ import { OpenResult } from '../services/FileOpener';
 import { Lacquer } from '../components/Tokens';
 import { Theme } from '../services/Theme';
 import { UpdateResult } from '../services/BentoUpdater';
+import { PackedApp } from '../services/CapsuleExporter';
+import { SaveOutcome } from '../services/FileExporter';
+import { readAllBytes } from '../services/FileAccess';
 
 const TAG: string = 'Index';
+
+/** 长按菜单里的一项要执行的动作。见 showAppMenu 里两张平行数组的说明。 */
+type MenuAction = () => void;
 
 /**
  * 奁 · 首页
@@ -153,35 +159,120 @@ struct Index {
   /**
    * 长按应用卡片弹出的操作菜单。
    *
-   * bento 文档多一项"更新运行时"—— 它的渲染器是内嵌在文件里的，会过时。
-   * 更新由容器做（下载 + 换块 + 写回），不经过 bento 自己的保存流程，
-   * 原因见 `BentoUpdater` 的类注释。
+   * ## 为什么用两张平行数组，而不是按下标 if/else
+   *
+   * 原来是一串 `res.index === 1 / === 2`，靠人肉数下标。菜单项一多
+   * （现在最多四项）就特别容易错位，而且**错位是静默的** —— 点"导出"
+   * 执行了"移除"，用户的东西就没了。按钮和动作放进两张平行数组之后，
+   * 增删一项只需要在同一个地方改一次，下标由 push 自己维护。
+   *
+   * 顺序是刻意的：取消在最前（默认什么都不做），移除在最后（唯一不可逆的）。
+   *
+   * bento 文档多一项"更新运行时"—— 它的渲染器内嵌在文件里，会过时。
+   * 更新由容器做（下载 + 换块 + 写回），不经过 bento 自己的保存流程。
    */
   private showAppMenu(app: AppManifest): void {
-    const isBento: boolean = app.format === AppFormat.BENTO;
     const buttons: promptAction.Button[] = [
-      { text: '取消', color: Lacquer.INK_MUTED }
+      { text: '取消', color: Lacquer.INK_MUTED },
+      { text: '导出', color: Lacquer.INK }
     ];
-    if (isBento) {
+    const actions: MenuAction[] = [
+      () => {},
+      () => {
+        this.exportApp(app);
+      }
+    ];
+    if (app.format === AppFormat.BENTO) {
       buttons.push({ text: '更新运行时', color: Lacquer.GILT });
+      actions.push(() => {
+        this.updateRuntime(app);
+      });
     }
     buttons.push({ text: '移除', color: Lacquer.ACCENT });
+    actions.push(() => {
+      this.removeApp(app);
+    });
 
     promptAction.showDialog({
       title: app.name,
-      message: isBento
-        ? '更新运行时不会动文档内容。'
-        : '应用会被删掉。它保存的数据留在奁里，重新导入就能接着用。',
+      message: this.menuHint(app),
       buttons: buttons
     }).then((res: promptAction.ShowDialogSuccessResponse) => {
-      if (isBento && res.index === 1) {
-        this.updateRuntime(app);
-      } else if ((isBento && res.index === 2) || (!isBento && res.index === 1)) {
-        this.removeApp(app);
+      if (res.index >= 0 && res.index < actions.length) {
+        actions[res.index]();
       }
     }).catch(() => {
-      // 弹窗本身失败（极少见）当作取消 —— 这两个操作都不可逆，宁可不做
+      // 弹窗本身失败（极少见）当作取消 —— 这里的操作都不可逆，宁可不做
     });
+  }
+
+  /**
+   * 菜单上那句话。
+   *
+   * 每个操作会**造成什么**必须写清楚：这三个词（导出/更新/移除）都太中性了，
+   * 尤其是"移除"—— 说清楚数据会留下，用户才敢点。
+   */
+  private menuHint(app: AppManifest): string {
+    if (app.format === AppFormat.BENTO) {
+      return '导出会存成一份 .bento.html；更新运行时不会动文档内容。';
+    }
+    if (app.format === AppFormat.CAPSULE) {
+      return '导出会把界面和存档打包回一个 .capsule。移除会删掉应用，数据留在奁里。';
+    }
+    return '移除会删掉应用，数据留在奁里。';
+  }
+
+  /**
+   * 导出：把这个应用变回一个文件。
+   *
+   * 规则是**"导出给你的是你当初导入的那种文件"** ——
+   *
+   *   `.capsule`   → `.capsule`（界面 + 存档打包回一个 SQLite 库）
+   *   `.bento.html` → `.bento.html`（就是它自己那份自包含文档）
+   *   内置应用      → `.html`
+   *
+   * 这样用户只需要记一件事：导入什么，就能导出什么。搞两套命名规则
+   * （比如导出一律叫 .zip）反而要解释。
+   */
+  private exportApp(app: AppManifest): void {
+    this.noticeOk = true;
+    this.notice = `正在打包「${app.name}」…`;
+    this.doExport(app).catch((err: BusinessError) => {
+      this.noticeOk = false;
+      this.notice = `导出失败：${err.message}`;
+    });
+  }
+
+  private async doExport(app: AppManifest): Promise<void> {
+    // ---- 1. 生成字节 ----
+    let packed: PackedApp;
+    if (app.format === AppFormat.CAPSULE) {
+      packed = await LianHost.get().capsuleExporter().pack(app.appId);
+    } else {
+      // bento 文档和内置应用本来就是单个 HTML 文件，原样给它 ——
+      // 包一层反而会让它没法再被导入回来
+      const path: string = `${LianHost.get().registry().appDirOf(app.appId)}/index.html`;
+      const suffix: string = app.format === AppFormat.BENTO ? '.bento.html' : '.html';
+      packed = {
+        name: `${app.name}${suffix}`,
+        bytes: new Uint8Array(readAllBytes(path)),
+        summary: ''
+      };
+    }
+
+    // ---- 2. 让用户挑存哪 ----
+    const r: SaveOutcome = await LianHost.get().fileExporter()
+      .saveBytes(packed.name, packed.bytes);
+
+    if (!r.saved) {
+      this.noticeOk = true;
+      this.notice = '已取消导出';
+      return;
+    }
+    this.noticeOk = true;
+    this.notice = packed.summary.length > 0
+      ? `已导出「${r.name}」（${packed.summary}）`
+      : `已导出「${r.name}」`;
   }
 
   /**

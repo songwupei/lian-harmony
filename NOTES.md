@@ -575,6 +575,69 @@ return ok(JSON.stringify({ saved: true, name: 'x', size: 1 }));
 
 ---
 
+## 四之四、`.capsule` 的完整格式
+
+文件本体是一个 SQLite 库，**8 张表**。下面这份 DDL 是从真实的
+`电梯小司机.capsule`（`schema_version = 9`）上 `sqlite3 .schema` 抄下来的，
+不是从"导入器读了哪几列"反推的 —— 导入器只读 3 张表，但一个合法的
+`.capsule` 有 8 张，导出时必须全建出来，否则导出的文件"长得像但不是"。
+
+```sql
+CREATE TABLE app_meta        (key TEXT PRIMARY KEY, value TEXT) STRICT, WITHOUT ROWID;
+CREATE TABLE app_permissions (permission TEXT PRIMARY KEY, reason TEXT) STRICT, WITHOUT ROWID;
+CREATE TABLE app_ui (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  version INTEGER NOT NULL DEFAULT 1,
+  html TEXT NOT NULL,
+  source_bundle TEXT,
+  source_framework TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
+  is_active INTEGER DEFAULT 1
+) STRICT;
+CREATE UNIQUE INDEX idx_app_ui_single_active ON app_ui(is_active) WHERE is_active = 1;
+CREATE TABLE doc_records (collection TEXT NOT NULL, _id TEXT NOT NULL,
+                          data_json TEXT NOT NULL, PRIMARY KEY (collection, _id)) STRICT;
+CREATE TABLE doc_storage (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+CREATE TABLE app_assets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, filename TEXT NOT NULL UNIQUE,
+  mime_type TEXT NOT NULL, data BLOB NOT NULL, size_bytes INTEGER,
+  hash_sha256 TEXT, created_at TEXT DEFAULT (datetime('now'))
+) STRICT;
+CREATE TABLE doc_assets (
+  id TEXT PRIMARY KEY, display_name TEXT, belongs_to TEXT,
+  mime_type TEXT NOT NULL, size_bytes INTEGER, hash_sha256 TEXT,
+  created_at TEXT DEFAULT (datetime('now'))
+) STRICT, WITHOUT ROWID;
+CREATE INDEX idx_doc_assets_belongs_to ON doc_assets(belongs_to);
+CREATE TABLE doc_asset_blobs (id TEXT PRIMARY KEY, data BLOB NOT NULL) STRICT;
+```
+
+`app_meta` 里实际写着的键：`app_name`、`app_version`、`created_at`、
+`updated_at`、`schema_version`、`ui_version`。
+
+### 和容器这边怎么对
+
+| `.capsule` | 容器 |
+|---|---|
+| `app_ui.html` | `filesDir/apps/<appId>/index.html` |
+| `app_meta` | `manifest.json` |
+| `doc_storage` | RDB `doc_records`，`collection = 'capsule_localstorage'` |
+| `doc_records` | RDB `doc_records`，其他 collection |
+| `app_assets` / `doc_assets` / `doc_asset_blobs` | `filesDir/assets/<appId>/` **（尚未导出）** |
+
+### 两个容易错的点
+
+**一、`doc_storage` 的值要解一层引号。** 容器这边的 `data_json` 存的是
+`JSON.stringify(值)`（见 `LocalStorageApi`），桌面版的 `value` 存的是**裸字符串**。
+不解的话导出的文件里会多一层转义，导回去应用读到的是带引号的字符串 ——
+长度会多 2 个字符，是那种"看着像对、其实错了"的偏差。
+
+**二、`datetime()` 的格式。** 桌面版写的是 `2026-10-04 23:38:35`，不是 ISO 8601
+的带 `T` 形式。所以 `created_at` 要过一遍 SQLite 的 `datetime(?)`（它认得 ISO），
+而不是把 manifest 里的字符串直接塞进去。
+
+---
+
 ## 五、两代应用模型
 
 `电梯小司机.capsule` 揭示了一件文档里没写的事：**现有应用不用 `window.capsule`**。

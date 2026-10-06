@@ -14,6 +14,7 @@ import { ImportOutcome } from './CapsuleImporter';
 import { FileOpener } from './FileOpener';
 import { BentoUpdater } from './BentoUpdater';
 import { FileExporter } from './FileExporter';
+import { CapsuleExporter } from './CapsuleExporter';
 
 /**
  * 容器进程级的共享状态。
@@ -43,6 +44,8 @@ export class LianHost {
   /** 导出器。字段名去掉 er 后缀，和同名的 getter 拉开距离 —— ArkTS 里
    *  字段和方法共用一个命名空间，撞了会报 Duplicate identifier。 */
   private exporter: FileExporter | null = null;
+  /** 打包器。字段名同样去掉 er 后缀。 */
+  private packager: CapsuleExporter | null = null;
   private ready: boolean = false;
 
   static get(): LianHost {
@@ -69,6 +72,7 @@ export class LianHost {
     this.opener = new FileOpener(context, this.importer, this.bento);
     this.bentoUpdate = new BentoUpdater(this.appRegistry);
     this.exporter = new FileExporter(context);
+    this.packager = new CapsuleExporter(context, this.appRegistry, this.rdb);
     await this.appRegistry.seedBuiltins();
     // 自动导入 filesDir/import/ 与 rawfile/samples/ 下待处理的外来应用。
     // 放在启动时而不是只在点按钮时跑，用户就只需要把文件放进去再重开应用。
@@ -163,6 +167,14 @@ export class LianHost {
       throw new Error('LianHost 尚未初始化');
     }
     return this.exporter;
+  }
+
+  /** 把一个应用连同数据打包成 `.capsule`。 */
+  capsuleExporter(): CapsuleExporter {
+    if (this.packager === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.packager;
   }
 
   /** 为某个应用造一个桥接实例。appId 是唯一可信来源，H5 无法覆盖。 */

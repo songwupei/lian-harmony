@@ -4,7 +4,7 @@ import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppFormat, AppRegistry } from './AppRegistry';
 import { LocalStorageApi } from '../bridge/LocalStorageApi';
-import { DB_NAME } from '../db/RdbManager';
+import { rdbRootOf } from '../db/RdbManager';
 import { nowIso } from '../bridge/IdGen';
 import { copyInto, explainFsError } from './FileAccess';
 
@@ -180,30 +180,8 @@ export class CapsuleImporter {
     }
   }
 
-  /**
-   * RDB 真正放数据库文件的那一层目录。
-   *
-   * **实测**：`context.databaseDir` 返回 `.../database/entry`，但 RDB 会把库
-   * 文件放进它下面的 `rdb/` 里（`.../database/entry/rdb/lian.db`）。而
-   * `customDir` 是相对 databaseDir 之后再拼的 —— 所以照文档把文件写到
-   * `<databaseDir>/<customDir>/` 会放错地方，RDB 在它自己的位置新建一个空库，
-   * 于是一张表都读不到（表现为 `RDB 打开后看到的表: []`，而不是报错，
-   * 很容易误判成"文件坏了"）。
-   *
-   * 不写死 `rdb` 这个名字：用应用主库自己在哪来判断。换版本、换设备导致
-   * 布局变化时，这个判断会跟着走，不需要改代码。
-   */
-  private rdbRoot(): string {
-    const base: string = this.context.databaseDir;
-    if (fs.accessSync(`${base}/rdb/${DB_NAME}`)) {
-      return `${base}/rdb`;
-    }
-    if (fs.accessSync(`${base}/${DB_NAME}`)) {
-      return base;
-    }
-    // 两个都没有通常意味着主库还没建起来，按观测到的布局兜底
-    return `${base}/rdb`;
-  }
+  // `rdbRoot()` 已提取到 `db/RdbManager.rdbRootOf()` —— 导出器也要用它，
+  // 而"RDB 把库文件放哪"本来就该由管 RDB 的那一层回答。
 
   /**
    * 把源文件搬到 RDB 看得见的目录。
@@ -212,7 +190,7 @@ export class CapsuleImporter {
    * filesDir，所以无论来源是哪，都得先把字节放到它够得着的地方。
    */
   private async stageToScratch(label: string): Promise<string> {
-    const scratchDir: string = `${this.rdbRoot()}/${SCRATCH_DIR}`;
+    const scratchDir: string = `${rdbRootOf(this.context)}/${SCRATCH_DIR}`;
     if (!fs.accessSync(scratchDir)) {
       fs.mkdirSync(scratchDir, true);
     }

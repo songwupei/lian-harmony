@@ -66,19 +66,30 @@ export class FileExporter {
    * 返回 `saved:false` —— 取消是正常操作，不是错误。
    */
   async saveBase64(name: string, base64: string): Promise<SaveOutcome> {
-    const safe: string = safeName(name);
-
     // 先按 base64 长度估算，避免为了检查体积反而先把大文件解出来
     const approx: number = Math.floor(base64.length * 3 / 4);
     if (approx > MAX_BYTES) {
       throw new Error(`文件太大（约 ${mb(approx)}MB），单次导出上限 ${mb(MAX_BYTES)}MB`);
     }
+    return this.saveBytes(name, new util.Base64Helper().decodeSync(base64));
+  }
 
+  /**
+   * 存一段字节到用户选的位置。
+   *
+   * 这是真正干活的那个；`saveBase64` 只是先解码再转过来。
+   * 容器自己生成内容时（比如打包 `.capsule`）直接走这条，**不必绕 base64** ——
+   * 那层编解码是为了过桥传二进制才存在的，本地生成的数据没有过桥这一步。
+   */
+  async saveBytes(name: string, bytes: Uint8Array): Promise<SaveOutcome> {
+    if (bytes.byteLength > MAX_BYTES) {
+      throw new Error(
+        `文件太大（${mb(bytes.byteLength)}MB），单次导出上限 ${mb(MAX_BYTES)}MB`);
+    }
+    const safe: string = safeName(name);
     const dir: string = `${this.context.cacheDir}/export`;
     mkdirs(dir);
     const tmp: string = `${dir}/${safe}`;
-
-    const bytes: Uint8Array = new util.Base64Helper().decodeSync(base64);
     writeAll(tmp, bytes.buffer as ArrayBuffer);
     hilog.info(0x0000, TAG, '已暂存 %{public}s（%{public}d 字节）',
       safe, bytes.byteLength);

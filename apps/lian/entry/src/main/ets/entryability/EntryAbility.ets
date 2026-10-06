@@ -9,16 +9,16 @@ import { Theme } from '../services/Theme';
 const TAG: string = 'EntryAbility';
 
 /**
- * 这里挂过两轮临时诊断，都已删：
+ * 这里挂过三轮临时诊断，都已删：
  *
  * 1. **网络自检**（查"bento 更新失败"）—— 结论是 rcp 正常、`bento.page`
  *    可达，那次失败是瞬时的网络故障。自检本身留在 `pages/DavProbe.ets`。
  * 2. **导出承重假设**（查 `DocumentViewPicker.save()` 要不要用户手势）——
- *    结论是**不要**，从 `onCreate` 直接调都能弹出保存框。这个结论让
- *    "H5 调用 → 过桥 → 弹框"这条链成立，见 `FileExporter` 的类注释。
+ *    结论是**不要**，从 `onCreate` 直接调都能弹出保存框。
+ * 3. **`.capsule` 打包自查**（把结果写进沙箱好拉回来验）—— 验完的记录见下。
  *
- * 两次都是**先验假设再写代码**。这个项目里凡是有"某条 API 到底能不能用"
- * 的疑问，装机成本远低于猜错方向后返工的成本。
+ * 这个项目里凡是有"某条 API 到底能不能用""产物到底对不对"的疑问，
+ * 装机成本远低于猜错方向后返工的成本。三轮下来每次都是这个账划算。
  */
 export default class EntryAbility extends UIAbility {
   onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {

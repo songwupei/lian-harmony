@@ -1,5 +1,6 @@
 import { relationalStore } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
 const TAG: string = 'RdbManager';
@@ -14,6 +15,29 @@ const TAG: string = 'RdbManager';
  * 而不是把布局写死。
  */
 export const DB_NAME: string = 'lian.db';
+
+/**
+ * RDB 真正把库文件放在哪。
+ *
+ * 用 `fs.accessSync` 探，而不是把布局写死：`context.databaseDir` 报的是
+ * `.../database/<module>`，而 RDB 实际会再套一层 `rdb/`。这个差异在不同
+ * API 版本上未必一样，**探一次比赌一次便宜**。
+ *
+ * 导入和导出都要用它 —— `getRdbStore` 只能按
+ * `databaseDir + customDir + name` 定位，够不到 filesDir，所以无论往里搬
+ * 还是往外拿，都得先经过这条路径。
+ */
+export function rdbRootOf(context: common.Context): string {
+  const base: string = context.databaseDir;
+  if (fs.accessSync(`${base}/rdb/${DB_NAME}`)) {
+    return `${base}/rdb`;
+  }
+  if (fs.accessSync(`${base}/${DB_NAME}`)) {
+    return base;
+  }
+  // 两个都没有通常意味着主库还没建起来，按观测到的布局兜底
+  return `${base}/rdb`;
+}
 
 /** 所有应用的所有文档都存在这一张表里。 */
 export const DOC_RECORDS: string = 'doc_records';
