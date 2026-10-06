@@ -8,6 +8,17 @@ import { Theme } from '../services/Theme';
 
 const TAG: string = 'EntryAbility';
 
+/**
+ * 网络诊断曾经临时挂在这里（启动即跑，结果进 hilog）。
+ *
+ * 那是为了查"bento 更新失败" —— 走界面要长按进探针页再点按钮，而真机在两步
+ * 之间被拿起来一次，应用就被切到后台，自检根本没跑成。**依赖"人不去碰手机"
+ * 的验证方式本身就是不可靠的**，所以改成启动即跑。
+ *
+ * 查完了，结论是：rcp 正常、bento.page 可达、`update()` 全路径正确，
+ * 那次失败是**瞬时的网络故障**。诊断代码已删 —— 网络自检本身留在
+ * `pages/DavProbe.ets` 里（那里是它该待的地方）。
+ */
 export default class EntryAbility extends UIAbility {
   onCreate(_want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     // 必须在任何 Web 组件被创建之前 —— customizeSchemes 只对之后创建的

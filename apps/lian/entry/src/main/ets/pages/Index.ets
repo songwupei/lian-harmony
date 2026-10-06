@@ -471,17 +471,34 @@ struct Index {
             ListItem() {
               this.appRow(app)
             }
-            .onClick(() => {
-              router.pushUrl({
-                url: 'pages/AppRunner',
-                params: { appId: app.appId, name: app.name }
-              }).catch((err: BusinessError) => {
-                hilog.error(0x0000, TAG, '打开应用失败: %{public}s', JSON.stringify(err));
-              });
-            })
-            .gesture(LongPressGesture().onAction(() => {
-              this.showAppMenu(app);
-            }))
+            /**
+             * 单击打开、长按弹菜单。
+             *
+             * **必须用 GestureGroup(Exclusive) 包起来，不能分开写 `.onClick()` +
+             * `.gesture(LongPressGesture())`** —— 那样 click 会赢，长按根本触发不了：
+             * 手指按住一秒，松手时执行的是点击，直接进了应用。
+             * 真机上就是这么表现的，而且看起来像"长按没反应"，
+             * 很容易误以为是手势阈值的问题。
+             *
+             * Exclusive 模式下两者互斥：按住够久走长按，快速点走点击。
+             */
+            .gesture(
+              GestureGroup(GestureMode.Exclusive,
+                LongPressGesture({ repeat: false })
+                  .onAction(() => {
+                    this.showAppMenu(app);
+                  }),
+                TapGesture()
+                  .onAction(() => {
+                    router.pushUrl({
+                      url: 'pages/AppRunner',
+                      params: { appId: app.appId, name: app.name }
+                    }).catch((err: BusinessError) => {
+                      hilog.error(0x0000, TAG, '打开应用失败: %{public}s', JSON.stringify(err));
+                    });
+                  })
+              )
+            )
           }, (app: AppManifest) => app.appId)
         }
         .layoutWeight(1)

@@ -508,6 +508,43 @@ this.badge(format).margin({ left: 12 })   // ✗ Property 'margin' does not exis
 Row() { this.badge(format) }.margin({...}) // ✓ 包一层
 ```
 
+### 4. `throw` 只接受 `Error`（`arkts-limited-throw`）
+
+```ts
+catch (err) {
+  throw err;                                  // ✗ arkts-limited-throw
+  throw err instanceof Error ? err as Error   // ✓
+    : new Error(describe(err as Object));
+}
+```
+
+在错误重试那类"判断一下要不要抛出去"的代码里很容易撞上。注意 `DavError`
+是 `Error` 的子类，所以正常情况原样抛出去，`cause` 不会丢。
+
+### 5. hilog 缓冲区**极小**，抓日志要用实时流
+
+ArkWeb 一个组件就能刷出 4 万行/分钟。用 `hilog -x | grep` 事后捞，自己那几行
+**早被冲掉了** —— 现象是"代码明明执行了但日志里什么都没有"，很容易误判成
+代码没跑到。正确姿势是开一条流再触发：
+
+```bash
+hdc shell hilog > /tmp/hilog.log 2>&1 &     # 先开流
+HPID=$!
+hdc shell "aa force-stop <bundle>; sleep 1; aa start -a EntryAbility -b <bundle>"
+sleep 50
+kill $HPID
+grep "A00000/com.songwupei.lian/EntryAbility" /tmp/hilog.log
+```
+
+顺带：`strings` 只认 ASCII，**中文日志在 `modules.abc` 里搜不到**。
+要用 `grep -a -- "中文"` 直接搜字节。这一条在"确认新代码到底进没进包"时很有用。
+
+### 6. 异步函数里"成功路径只有一行末尾日志" = 出问题就抓瞎
+
+`runReplacementTest()` 在成功路径上的第一行日志排在 `await update()` **之后**。
+它一旦卡住，表现是**整个进程一行输出都没有**，看起来像函数根本没被调用。
+排查花了两个编译周期。**长流程的关键节点前后都要打点**，不要只打结果。
+
 ---
 
 ## 五、两代应用模型
@@ -539,6 +576,9 @@ localStorage.setItem(STORAGE_KEY, JSON.stringify({ maxFloor, elevatorFloor, ... 
 
 ## 六、待办
 
+> **本节已过时大半。** 当前的中断点和优先级队列在 **`TODO.md`**，恢复步骤在 `HANDOFF.md`。
+> 下面保留的是原始清单，已完成的直接划掉了。
+
 ### 真机验收结果（华为 ALN-AL10 / API 26）
 
 | 验收项 | 结果 |
@@ -560,12 +600,11 @@ localStorage.setItem(STORAGE_KEY, JSON.stringify({ maxFloor, elevatorFloor, ... 
 1. **下载/导出路径没接** —— ArkWeb 的下载要显式接管（`onDownloadStart`），
    现在完全没做。bento 工具栏的"保存"点了没反应就是这个原因。影响所有要
    导出文件的应用，属容器该提供的能力
-2. **应用卸载** —— 现在只能装不能卸。导入错一个就留一条孤儿条目在首页
-   （改 appId 推导规则时踩到过）。文档 §13.2 第 6 条也提过卸载时的数据
-   清理策略（倾向默认保留）
-3. **文件选择器** —— 让用户能直接从手机里挑 `.capsule` / `.bento.html`。
-   也是导入的正式 UX：`hdc` 以 shell 身份运行不能写沙箱，所以调试期只能用
-   `rawfile/samples/`
+2. ~~**应用卸载**~~ ✅ **已做** —— 首页长按卡片 → 移除。按文档 §13.2 第 6 条
+   的倾向，**默认保留数据**（措辞也是"移除"不是"删除"，按钮上的字要和实际
+   发生的事一致）
+3. ~~**文件选择器**~~ ✅ **已做** —— `DocumentViewPicker` + 格式嗅探，
+   两种格式都能从手机里直接挑（`services/FileOpener.ets`）
 4. **`WriteBatcher` 的合并效果埋点** —— `batchCount` 已经有了，缺一个
    自动化的快速连点测试
 5. **应用隔离验证** —— 让示例请求 `lian://com.other.app/secret.txt`，应被拒

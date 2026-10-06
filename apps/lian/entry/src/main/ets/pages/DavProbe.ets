@@ -1,7 +1,8 @@
 import { router } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Lacquer } from '../components/Tokens';
-import { probeJianguoyun, ProbeReport, ProbeStep, TransportEntry } from 'lianSync';
+import { probeJianguoyun, probeConnectivity, ProbeReport, ProbeStep,
+  TransportEntry, NetCheck } from 'lianSync';
 
 const TAG: string = 'DavProbe';
 
@@ -24,6 +25,24 @@ struct DavProbe {
   @State running: boolean = false;
   @State report: ProbeReport | null = null;
   @State error: string = '';
+  @State checking: boolean = false;
+  @State netChecks: NetCheck[] = [];
+
+  /** 网络自检：不需要账号，用来把"rcp 坏了"和"域名到不了"分开。 */
+  private runNetCheck(): void {
+    if (this.checking) {
+      return;
+    }
+    this.checking = true;
+    this.netChecks = [];
+    probeConnectivity().then((r: NetCheck[]) => {
+      this.checking = false;
+      this.netChecks = r;
+    }).catch((err: Object) => {
+      this.checking = false;
+      this.error = err instanceof Error ? err.message : JSON.stringify(err);
+    });
+  }
 
   private run(): void {
     if (this.running) {
@@ -154,7 +173,7 @@ struct DavProbe {
           })
 
           Row() {
-            Text(this.running ? '测试中…' : '开始测试')
+            Text(this.running ? '测试中…' : '测试坚果云')
               .fontSize(16)
               .fontWeight(FontWeight.Medium)
               .fontColor('#FFFFFF')
@@ -168,6 +187,72 @@ struct DavProbe {
           .onClick(() => {
             this.run();
           })
+
+          // 网络自检不需要账号 —— 用来把"rcp 坏了"和"这个域名到不了"分开
+          Row() {
+            Text(this.checking ? '自检中…' : '网络自检（不需要账号）')
+              .fontSize(15)
+              .fontColor(Lacquer.INK)
+          }
+          .width('100%')
+          .height(46)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(Lacquer.RADIUS_PILL)
+          .border({ width: 1, color: Lacquer.HAIRLINE })
+          .margin({ top: 12 })
+          .opacity(this.checking ? 0.6 : 1)
+          .onClick(() => {
+            this.runNetCheck();
+          })
+
+          if (this.netChecks.length > 0) {
+            Column() {
+              ForEach(this.netChecks, (c: NetCheck) => {
+                Row() {
+                  Text(c.ok ? '✓' : '✗')
+                    .fontSize(15)
+                    .fontColor(c.ok ? Lacquer.GILT : Lacquer.ACCENT)
+                    .width(24)
+                  Column() {
+                    // 两臂是各测一遍同一个 URL，所以先写"哪条路"再写地址 ——
+                    // 不然六行里三对长得一模一样，看不出来哪行是哪条路
+                    Row() {
+                      Text(c.via)
+                        .fontSize(12)
+                        .fontColor(Lacquer.INK)
+                        .fontWeight(FontWeight.Medium)
+                      Text(c.url)
+                        .fontSize(12)
+                        .fontColor(Lacquer.INK_MUTED)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .layoutWeight(1)
+                        .margin({ left: 8 })
+                    }
+                    .width('100%')
+                    // 错误详情会很长（原始错误里带着 code），不截断 ——
+                    // 这个页面存在的意义就是把那句话完整显示出来
+                    Text(c.detail)
+                      .fontSize(12)
+                      .fontColor(Lacquer.INK_MUTED)
+                      .margin({ top: 2 })
+                      .width('100%')
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Top)
+                .padding({ top: 8, bottom: 8 })
+              }, (c: NetCheck) => `${c.via}|${c.url}`)
+            }
+            .width('100%')
+            .padding(Lacquer.PANEL_PAD)
+            .backgroundColor(Lacquer.SURFACE)
+            .borderRadius(Lacquer.RADIUS_PANEL)
+            .border({ width: 1, color: Lacquer.HAIRLINE })
+            .margin({ top: 12 })
+          }
 
           if (this.error.length > 0) {
             Text(this.error)

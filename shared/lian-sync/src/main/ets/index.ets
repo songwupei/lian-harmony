@@ -18,5 +18,6 @@ export {
 } from './webdav/RcpTransport';
 
 export {
-  probeJianguoyun, ProbeReport, ProbeStep, JIANGUOYUN_DAV
+  probeJianguoyun, ProbeReport, ProbeStep, JIANGUOYUN_DAV,
+  probeConnectivity, NetCheck
 } from './webdav/Probe';

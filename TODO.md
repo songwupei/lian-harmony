@@ -1,0 +1,160 @@
+# TODO
+
+**更新时间**：2026-10-06 13:40
+**状态**：bento 运行时更新**已查明并修复，真机验证通过**。下一件事是导出。
+
+恢复步骤见 `HANDOFF.md` 第一节。
+
+---
+
+## 〇、刚做完的（2026-10-06 下午）
+
+### bento 运行时更新 —— 结论是**不是代码缺陷**
+
+上午的现象：更新报"连不上 `bento.page`"，耗时正好 10.043 秒（= 我设的
+`connectMs: 10000`）。当时怀疑 rcp 不可用或权限不对。
+
+**做了对照实验**（同一个 URL，`rcp` 和 `net.http` 两条通路各发一次 GET）：
+
+```
+[自检] OK rcp      https://www.baidu.com/                         | HTTP 200，2443 字节，183ms
+[自检] OK net.http https://www.baidu.com/                         | HTTP 200，2349 字符，119ms
+[自检] OK rcp      https://bento.page/releases/.../Bento_Slides   | HTTP 200，696433 字节，1889ms
+[自检] OK net.http https://bento.page/releases/.../Bento_Slides   | HTTP 200，695929 字符，1801ms
+[自检] OK rcp      https://dav.jianguoyun.com/dav/                | HTTP 401，0 字节，239ms
+[自检] OK net.http https://dav.jianguoyun.com/dav/                | HTTP 401，0 字符，256ms
+```
+
+**六条全通**，包括失败的那个 URL 和坚果云入口。三条假设（rcp 不可用 / 权限
+不对 / 域名到不了）全部推翻。直接调 `downloadText()` —— 就是失败的那个函数
+本身 —— 1.5 秒下完 696KB。
+
+**所以上午那次是瞬时的网络故障**，不是缺陷。为一次抖动去改代码是错的。
+
+### 但顺带修了两个真实的健壮性问题
+
+1. **`writeText` 改成原子写**（临时文件 + `fsync` + `rename`）
+   原来是 `TRUNC` 直接写原文件。写到一半进程被杀或磁盘满，**用户的文档就变成
+   半截**了 —— 这是几万字的内容，不是缓存。`fsync` 不能省：少了它，rename
+   之后掉电换来的是一个**空文件**，比截断更糟。
+
+2. **下载失败重试**（0 / 800 / 2500ms，判据用 `DavError.retryable`）
+   连接层失败（status 0）、429、5xx 都是"等一会儿就好"。为一次抖动让用户
+   重点一遍不值得 —— 而且他看到的只是一句"下载失败"，不知道再点一次就行。
+   401/404 不重试：只是让用户多等几秒，还会盖住真正的问题。
+
+### 替换路径的验证（这条最有价值）
+
+两次更新都停在 `changed=false`（"运行时已经是最新的"），也就是说
+**真正干活的那十几行 —— 抽取块、拼字符串、写回 1MB 文件 —— 在真机上一次
+都没执行过**。Node 上的 `tools/upgrade-bento.mjs` 验过同一套逻辑，但那是
+另一份实现。
+
+做法：备份原件 → 把 `bento-rt` 的 `data-len` 减 1（块内容不动，只是让比较
+不相等）→ 跑更新 → **断言还原后与原件逐字节一致** → 不一致就自动回滚。
+
+```
+[替换] 原件 1111483 字符，篡改后 1111483，备份已写
+[替换] 篡改版已写入，开始更新
+运行时已更新 bento.app-8789aa18: 650078 → 650079
+[替换] update 返回 ok=true changed=true
+[替换] changed=true 还原一致=true 长度 1111483→1111483 | 文档内容没动
+[替换] 通过，备份已清理
+```
+
+**通过。** 之后重新打开文档，bento 编辑器正常渲染（工具栏、幻灯片、田字格、
+缩放全在）。
+
+诊断代码已全部删除。网络自检留在 `pages/DavProbe.ets`（长按首页「打开文件」
+进入）—— 那是它该待的地方。
+
+---
+
+## 一、下一步：导出（目前完全没有）
+
+用户问过两次「电梯游戏如何导出」「capsule 如何导出」，至今没实现。
+**容器现在只能进不能出。**
+
+三条路，按价值排序：
+
+### 1. `showSaveFilePicker` 垫片接管 ⬅ 用户认可的方案
+
+用户的原话是「bento 可否利用 tmp 临时文件夹升级」。**这个思路比我原来的
+容器侧拼接更好**，因为它把「数据从哪来」和「数据去哪」解耦了：
+
+```
+bento 点保存 → showSaveFilePicker（shim 拦下）
+  → bridge.fileSave(payload)
+  → 容器写 tmp 目录（这一步没有用户手势要求）
+  → DocumentViewPicker.save() 弹系统框（在手势里，合法）
+  → 拷到用户选的位置
+```
+
+`DocumentViewPicker.save()` 已确认存在于 SDK（第 812 行）。做完这条，
+**bento 自己的保存流程就能正常工作** —— 不再需要容器越俎代庖去拼接。
+
+### 2. `.capsule` 导出
+
+打包 `index.html` + 从 SQLite 导出的数据 → 写回一个 `.capsule`。
+有了第 1 条，这条复用同一套「写 tmp → 系统保存框」的机制。
+
+### 3. `onDownloadStart` 接管
+
+通用导出路径，任何 H5 触发下载都走这条。还没实现。
+
+---
+
+## 二、其余待办
+
+### 坚果云 WebDAV
+
+- 探针页写好了，**需要用户填账号密码**（我代不了）
+- 应用密码 ≠ 登录密码，在坚果云网页版「账户信息 → 安全选项」生成
+- 自检已经证明**网络层通**（`dav.jianguoyun.com` 返回 401 = 连上了，只是没认证）
+- 探针过了才谈得上真正的同步（`WebDavClient` / ETagCache / SyncService）
+
+### 小项验证（不需要写新代码）
+
+- [ ] 深色模式切到深色时，**H5 内容**是否跟着变（容器壳变了是确认过的）
+- [ ] 电梯游戏跑到 20 层后楼层线是否还画得出来
+- [ ] 首页长按 → 移除应用，数据是否真的保留
+- [ ] `WriteBatcher` 合并效果埋点（`batchCount` 有了，缺快速连点测试）
+- [ ] 应用隔离：让示例请求 `lian://com.other.app/secret.txt`，应被拒
+
+### 工程债
+
+- **`rawfile/samples/` 让 HAP 涨 1.5MB**（bento 文档占 1MB），发布前移除
+- **`DavProbe` 页面**是临时的 —— 收进设置，或保留但去掉「长按打开文件」这个隐藏手势
+- **权限模型** —— `.capsule` 里有 `app_permissions(permission, reason)` 表，
+  文档里没有对应设计
+
+### 没开始的大块
+
+同步层（华为账号 / SyncService / 加密 / Merkle 验签）、简 App、`.lian` 打包
+工具链、应用市场。
+
+---
+
+## 三、环境备忘
+
+```bash
+source ~/harmony/env.sh
+hdc tconn 192.168.43.1:<端口>                          # USB 线有问题，走无线
+cd apps/lian && ./tools/build-and-sign.sh --install    # 编译+签名+装+启动
+node tools/verify-sql-design.mjs                       # 35 项断言，不需要设备
+
+hdc shell uinput -T -c <x> <y>                         # 点击
+hdc shell "uinput -T -d <x> <y>; sleep 1; uinput -T -u <x> <y>"   # 长按
+```
+
+**抓日志一定要用实时流**，事后 `hilog -x | grep` 会被 ArkWeb 的噪音冲掉：
+```bash
+hdc shell hilog > /tmp/hilog.log 2>&1 &
+HPID=$!
+hdc shell "aa force-stop <bundle>; sleep 1; aa start -a EntryAbility -b <bundle>"
+sleep 50; kill $HPID
+grep "A00000/com.songwupei.lian" /tmp/hilog.log
+```
+
+屏幕 1260×2720。签名 alias 是 `habit-debug`。
+`signature/` 已被 gitignore 覆盖，提交前仍要确认一次没有 p12/p7b/cer 混进去。

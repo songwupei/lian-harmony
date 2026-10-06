@@ -1,4 +1,6 @@
 import { util } from '@kit.ArkTS';
+import { rcp } from '@kit.RemoteCommunicationKit';
+import { http } from '@kit.NetworkKit';
 import { DavResponse, TransportEntry, parseMultiStatus } from './Transport';
 import { RcpTransport, DavError, basicAuth, describeStatus } from './RcpTransport';
 
@@ -108,6 +110,142 @@ export async function probeJianguoyun(email: string, appPassword: string): Promi
   } finally {
     transport.close();
   }
+}
+
+/** 网络自检里的一条结果。 */
+export interface NetCheck {
+  /** 走的哪条路（rcp / net.http）—— 对照实验的两臂 */
+  via: string;
+  url: string;
+  ok: boolean;
+  detail: string;
+}
+
+/**
+ * 网络自检：不需要账号，直接 GET 几个 URL，看 `rcp` 到底能不能用。
+ *
+ * ## 为什么是**对照实验**而不是单测
+ *
+ * bento 更新失败时报"连不上 bento.page"，但设备能 ping 通那个域名
+ * （172.67.194.108，211ms），权限也声明了 INTERNET，耗时又正好等于我设的
+ * connectMs=10000。三条线索指向"rcp 发出的包没能连上"，但都**指向不了原因**。
+ *
+ * 所以这里同时跑两臂：
+ *
+ *   · `rcp`         —— Remote Communication Kit，PROPFIND/MKCOL 只能用它
+ *   · `net.http`    —— 标准 HTTP 模块，只能发标准方法，但成熟的对照
+ *
+ * 两臂对着**同一个 URL**跑，结果直接分流：
+ *
+ *   都不通          → 网络/沙箱层的问题，与 rcp 无关
+ *   http 通 rcp 不通 → rcp 自己的问题，那就把 downloadText 换成 http
+ *   都通            → 那 bento 更新失败另有原因，得回去再看
+ *
+ * 再配合两个不同域名（国内 baidu / 目标 bento.page）排除"只是这个域名到不了"。
+ */
+export async function probeConnectivity(): Promise<NetCheck[]> {
+  const targets: string[] = [
+    'https://www.baidu.com/',
+    'https://bento.page/releases/slides/Bento_Slides.bento.html',
+    'https://dav.jianguoyun.com/dav/'
+  ];
+  const out: NetCheck[] = [];
+  for (let i = 0; i < targets.length; i++) {
+    const url: string = targets[i];
+    out.push(await viaRcp(url));
+    out.push(await viaHttp(url));
+  }
+  return out;
+}
+
+/** 对照实验的第一臂：rcp。 */
+async function viaRcp(url: string): Promise<NetCheck> {
+  const started: number = Date.now();
+  let session: rcp.Session | null = null;
+  try {
+    session = rcp.createSession({
+      requestConfiguration: {
+        transfer: {
+          timeout: { connectMs: 12000, transferMs: 20000 },
+          // 自检要看见**第一跳**的状态码。跟着重定向走的话，
+          // 一个 301 会被藏起来，而那正是"其实连上了"的证据。
+          autoRedirect: false
+        }
+      }
+    });
+    const req: rcp.Request = new rcp.Request(url, 'GET');
+    req.destination = 'array-buffer';
+    const resp: rcp.Response = await session.fetch(req);
+    const body: ArrayBuffer = resp.body !== undefined ? resp.body : new ArrayBuffer(0);
+    return {
+      via: 'rcp', url: url, ok: resp.statusCode > 0,
+      detail: `HTTP ${resp.statusCode}，${body.byteLength} 字节，${Date.now() - started}ms`
+    };
+  } catch (err) {
+    // **原始错误必须整条留下**。之前 DavError 把底层错误吃成了"连不上"三个字，
+    // 于是所有排查都在猜 —— rcp 的错误里带 code，那才是能查的东西。
+    return {
+      via: 'rcp', url: url, ok: false,
+      detail: `${rawError(err)}（${Date.now() - started}ms）`
+    };
+  } finally {
+    if (session !== null) {
+      session.close();
+    }
+  }
+}
+
+/** 对照实验的第二臂：标准 HTTP 模块。方法名受限，但只发 GET 够用了。 */
+async function viaHttp(url: string): Promise<NetCheck> {
+  const started: number = Date.now();
+  const req: http.HttpRequest = http.createHttp();
+  try {
+    const resp: http.HttpResponse = await req.request(url, {
+      method: http.RequestMethod.GET,
+      connectTimeout: 12000,
+      readTimeout: 20000,
+      expectDataType: http.HttpDataType.STRING
+    });
+    const n: number = typeof resp.result === 'string' ? resp.result.length : 0;
+    return {
+      via: 'net.http', url: url, ok: resp.responseCode > 0,
+      detail: `HTTP ${resp.responseCode}，${n} 字符，${Date.now() - started}ms`
+    };
+  } catch (err) {
+    return {
+      via: 'net.http', url: url, ok: false,
+      detail: `${rawError(err)}（${Date.now() - started}ms）`
+    };
+  } finally {
+    req.destroy();
+  }
+}
+
+/**
+ * 把一个错误对象的**全部自有字段**拼成一行。
+ *
+ * 不用 `err.message` —— rcp 和 net.http 的错误都带 `code`（数字），
+ * 而 `message` 往往只有一句笼统的话。排查要的是那个码。
+ */
+function rawError(err: Object): string {
+  const parts: string[] = [];
+  if (err instanceof Error) {
+    parts.push(`${err.name}: ${err.message}`);
+  }
+  const bag: Record<string, Object> = err as Record<string, Object>;
+  const keys: string[] = Object.keys(bag);
+  for (let i = 0; i < keys.length; i++) {
+    const k: string = keys[i];
+    if (k === 'stack' || k === 'name' || k === 'message') {
+      continue;
+    }
+    const v: Object = bag[k];
+    if (v === undefined || v === null) {
+      continue;
+    }
+    parts.push(`${k}=${typeof v === 'string' ? v as string : JSON.stringify(v)}`);
+  }
+  return parts.length > 0 ? parts.join(' | ') : JSON.stringify(err);
 }
 
 function toText(buf: ArrayBuffer): string {

@@ -1,6 +1,6 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { downloadText } from 'lianSync';
+import { downloadText, DavError } from 'lianSync';
 import { AppRegistry } from './AppRegistry';
 
 const TAG: string = 'BentoUpdater';
@@ -52,41 +52,48 @@ export class BentoUpdater {
   /** 更新某个 bento 应用的运行时。 */
   async update(appId: string): Promise<UpdateResult> {
     const path: string = `${this.registry.appDirOf(appId)}/index.html`;
+    hilog.info(0x0000, TAG, '开始更新 %{public}s', appId);
+
     if (!fs.accessSync(path)) {
-      return { ok: false, changed: false, message: '找不到文档文件' };
+      return this.fail('找不到文档文件');
     }
 
     let html: string = '';
     try {
       html = fs.readTextSync(path);
     } catch (err) {
-      return { ok: false, changed: false, message: `读文档失败：${describe(err)}` };
+      return this.fail(`读文档失败：${describe(err)}`);
     }
 
     const myDoc: string = extractBlock(html, 'bento-doc');
     const myRt: string = extractBlock(html, 'bento-rt');
     const myCss: string = extractBlock(html, 'bento-rt-css');
+    hilog.info(0x0000, TAG, '本文件块: doc=%{public}d rt=%{public}d css=%{public}d',
+      myDoc.length, myRt.length, myCss.length);
     if (myDoc.length === 0 || myRt.length === 0) {
-      return { ok: false, changed: false, message: '这个文件不像 bento 文档，没有做任何改动' };
+      return this.fail('这个文件不像 bento 文档，没有做任何改动');
     }
 
     // ---- 下载最新运行时 ----
     let latest: string = '';
     try {
-      latest = await downloadText(RELEASE_URL);
+      latest = await this.download();
     } catch (err) {
-      return { ok: false, changed: false, message: describe(err) };
+      // 下载失败最常见的原因是网络或 rcp —— 把原始错误也带上，
+      // 因为 describe() 只给一句话，排查时不够
+      return this.fail(`下载失败：${describe(err)}`, err);
     }
+    hilog.info(0x0000, TAG, '下载完成 %{public}d 字符', latest.length);
 
     const newRt: string = extractBlock(latest, 'bento-rt');
     const newCss: string = extractBlock(latest, 'bento-rt-css');
+    hilog.info(0x0000, TAG, '远端块: rt=%{public}d css=%{public}d',
+      newRt.length, newCss.length);
     if (newRt.length === 0) {
-      return { ok: false, changed: false,
-        message: '下载到的不是一份 bento 应用，已放弃（没动你的文件）' };
+      return this.fail('下载到的不是一份 bento 应用，已放弃（没动你的文件）');
     }
     if (!isSafeBlock(newRt) || (newCss.length > 0 && !isSafeBlock(newCss))) {
-      return { ok: false, changed: false,
-        message: '下载内容的格式不对，已放弃（没动你的文件）' };
+      return this.fail('下载内容的格式不对，已放弃（没动你的文件）');
     }
 
     const before: number = attrLen(myRt);
@@ -106,7 +113,7 @@ export class BentoUpdater {
     for (let i = 0; i < jobs.length; i++) {
       const at: number = out.indexOf(jobs[i][0]);
       if (at < 0) {
-        return { ok: false, changed: false, message: '替换失败，已放弃（没动你的文件）' };
+        return this.fail('替换失败，已放弃（没动你的文件）');
       }
       out = out.substring(0, at) + jobs[i][1] + out.substring(at + jobs[i][0].length);
     }
@@ -115,22 +122,78 @@ export class BentoUpdater {
     // 这在纸上看是多余的（我们就是拼了个字符串），但"把别人的二进制数据
     // 嵌进 HTML"这件事没有类型系统兜底，值得花几行确认结果还成立
     if (out.indexOf(myDoc) < 0) {
-      return { ok: false, changed: false, message: '校验没过：文档数据丢了，已放弃' };
+      return this.fail('校验没过：文档数据丢了，已放弃');
     }
     if (countOf(out, 'id="bento-rt"') !== 1 || countOf(out, 'id="bento-doc"') !== 1) {
-      return { ok: false, changed: false, message: '校验没过：结构不对，已放弃' };
+      return this.fail('校验没过：结构不对，已放弃');
     }
 
     try {
       this.writeText(path, out);
     } catch (err) {
-      return { ok: false, changed: false, message: `写回失败：${describe(err)}` };
+      return this.fail(`写回失败：${describe(err)}`, err);
     }
 
     hilog.info(0x0000, TAG, '运行时已更新 %{public}s: %{public}d → %{public}d',
       appId, before, after);
     return { ok: true, changed: true,
       message: `运行时已更新（${before} → ${after}），文档内容没动` };
+  }
+
+  /**
+   * 下载最新运行时，**连接层失败时重试**。
+   *
+   * ## 为什么必须重试
+   *
+   * 真机上撞到过：更新报"连不上 bento.page"，日志里 connectMs 整整用完 10 秒
+   * 才失败。当时以为是 rcp 或权限的问题，查了一圈 —— 结果手动再跑一次
+   * 立刻就好了，1.5 秒下完 696KB。**那次是瞬时的网络故障**（手机在热点上，
+   * 那会儿正好没路由）。
+   *
+   * 这类失败（TCP 都建不起来、429 限流、5xx）的共同点是**等一会儿就好**，
+   * 为一次抖动让用户重新点一遍不值得。而且用户看到的是一句"下载失败"，
+   * 他不知道再点一次就行 —— 他会以为这功能坏了。
+   *
+   * ## 只重试该重试的
+   *
+   * 判据用 `DavError.retryable`（0 / 429 / 5xx），不是无差别重试：
+   * 401、404 重试三遍只是让用户多等几秒，还会把真正的问题盖住。
+   *
+   * 间隔递增（0 / 800 / 2500ms）—— 网络刚切换时立刻重试大概率还是失败。
+   */
+  private async download(): Promise<string> {
+    const DELAYS: number[] = [0, 800, 2500];
+    for (let i = 0; i < DELAYS.length; i++) {
+      if (DELAYS[i] > 0) {
+        await sleep(DELAYS[i]);
+      }
+      try {
+        return await downloadText(RELEASE_URL);
+      } catch (err) {
+        const retryable: boolean = err instanceof DavError && err.retryable;
+        const isLast: boolean = i === DELAYS.length - 1;
+        hilog.warn(0x0000, TAG, '下载第 %{public}d 次失败（%{public}s）: %{public}s',
+          i + 1, retryable ? '可重试' : '不可重试', describe(err as Object));
+        if (!retryable || isLast) {
+          // ArkTS 不允许 throw 任意类型（arkts-limited-throw），只能是 Error。
+          // DavError 就是 Error 的子类，所以正常情况原样抛出去，不丢 cause。
+          throw err instanceof Error ? (err as Error) : new Error(describe(err as Object));
+        }
+      }
+    }
+    throw new Error('下载失败');
+  }
+
+  /**
+   * 所有失败路径都走这里。
+   *
+   * 之前失败是静默 return 的，出问题时日志里什么都看不到 —— 等于只能靠用户
+   * 描述现象反推。失败必须留痕，而且要带上原始错误对象。
+   */
+  private fail(message: string, err?: Object): UpdateResult {
+    hilog.error(0x0000, TAG, '更新失败: %{public}s%{public}s',
+      message, err !== undefined ? ` | ${describe(err)}` : '');
+    return { ok: false, changed: false, message: message };
   }
 
   /** 当前文档内嵌的运行时版本号（其实是压缩后的字节数，用来判断变没变）。 */
@@ -146,14 +209,42 @@ export class BentoUpdater {
     }
   }
 
+  /**
+   * 写回文档 —— **先写临时文件再改名**。
+   *
+   * ## 为什么不能直接写原文件
+   *
+   * 原来是用 `TRUNC` 打开原文件直接写。这在正常情况下没问题，但写到一半
+   * 进程被杀、或磁盘满了，**用户的文档就变成半截**了 —— 而这是一份可能有
+   * 几万个字的内容，不是缓存，丢了就没了。
+   *
+   * `rename` 在同一个文件系统内是原子的：要么还是那份完整的旧文件，
+   * 要么是完整的新文件，**不存在中间态**。
+   *
+   * `fsync` 不能省。rename 只保证目录项切换是原子的，不保证数据已经落盘 ——
+   * 少了这一步，改名之后、数据真正写下去之前掉电，换来的是一个**空文件**，
+   * 比截断还糟。
+   */
   private writeText(path: string, text: string): void {
-    const f = fs.openSync(path, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+    const tmp: string = `${path}.tmp`;
+    const f = fs.openSync(tmp, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
     try {
       fs.writeSync(f.fd, text);
+      fs.fsyncSync(f.fd);
     } finally {
       fs.closeSync(f);
     }
+    fs.renameSync(tmp, path);
   }
+}
+
+/** setTimeout 的 Promise 版。ArkTS 没有现成的。 */
+function sleep(ms: number): Promise<void> {
+  return new Promise<void>((resolve: () => void) => {
+    setTimeout(() => {
+      resolve();
+    }, ms);
+  });
 }
 
 /**
