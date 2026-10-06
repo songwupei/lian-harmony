@@ -1,4 +1,4 @@
-import { router } from '@kit.ArkUI';
+import { promptAction, router } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppFormat, AppManifest, formatLabel } from '../services/AppRegistry';
@@ -141,6 +141,48 @@ struct Index {
   }
 
   /**
+   * 移除一个应用。
+   *
+   * 措辞是"移除"而不是"删除"，因为**只删代码、不删数据** —— 按钮上的字要和
+   * 实际发生的事一致，不然用户以为清干净了，重装回来发现存档还在，就会觉得
+   * 这个软件行为古怪。确认框里也把这一点讲明白。
+   */
+  private confirmRemove(app: AppManifest): void {
+    promptAction.showDialog({
+      title: `移除「${app.name}」？`,
+      message: '应用会被删掉。它保存的数据留在奁里，重新导入就能接着用。',
+      buttons: [
+        { text: '取消', color: Lacquer.INK_MUTED },
+        { text: '移除', color: Lacquer.ACCENT }
+      ]
+    }).then((res: promptAction.ShowDialogSuccessResponse) => {
+      if (res.index !== 1) {
+        return;
+      }
+      try {
+        const removed: boolean = LianHost.get().registry().remove(app.appId);
+        if (!removed) {
+          this.noticeOk = false;
+          this.notice = `没找到「${app.name}」的目录，可能是已经移除了`;
+          this.refresh();
+          return;
+        }
+        if (this.litId === app.appId) {
+          this.litId = '';
+        }
+        this.noticeOk = true;
+        this.notice = `已移除「${app.name}」，数据保留`;
+        this.refresh();
+      } catch (err) {
+        this.noticeOk = false;
+        this.notice = `移除失败：${err instanceof Error ? err.message : JSON.stringify(err)}`;
+      }
+    }).catch(() => {
+      // 弹窗本身失败（极少见）当作取消 —— 移除是不可逆操作，宁可不做
+    });
+  }
+
+  /**
    * 唯一的动效：新条目亮起再落回。
    *
    * 用 animateTo 而不是逐帧做位移 —— 这里的意图是"提示刚发生了什么"，
@@ -162,7 +204,13 @@ struct Index {
 
   // ────────────────────────── 片段 ──────────────────────────
 
-  /** 印章式标记：把「奁」这个字本身当标识，而不是另画一个图标。 */
+  /**
+   * 印章式标记：把「奁」这个字本身当标识，而不是另画一个图标。
+   *
+   * 长按它是调试用的目录导入 —— 正常用户不该看到这条路径（它在真机上只对
+   * 随包示例有效，因为 hdc 以 shell 身份运行推不进沙箱），但开发时要能用。
+   * 挂在印章上而不是列表上，是为了把列表的长按让给"移除应用"。
+   */
   @Builder
   seal() {
     Text('奁')
@@ -175,6 +223,9 @@ struct Index {
       .backgroundColor(Lacquer.SURFACE)
       .borderRadius(Lacquer.RADIUS_SEAL)
       .border({ width: 1, color: Lacquer.HAIRLINE })
+      .gesture(LongPressGesture().onAction(() => {
+        this.scanImport();
+      }))
   }
 
   @Builder
@@ -338,15 +389,14 @@ struct Index {
                 hilog.error(0x0000, TAG, '打开应用失败: %{public}s', JSON.stringify(err));
               });
             })
+            .gesture(LongPressGesture().onAction(() => {
+              this.confirmRemove(app);
+            }))
           }, (app: AppManifest) => app.appId)
         }
         .layoutWeight(1)
         .width('100%')
         .scrollBar(BarState.Off)
-        // 长按走调试用的目录导入 —— 正常用户不该看到这条路径
-        .gesture(LongPressGesture().onAction(() => {
-          this.scanImport();
-        }))
         .padding({ top: 16 })
       }
     }

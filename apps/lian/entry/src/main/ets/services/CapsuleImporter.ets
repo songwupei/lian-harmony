@@ -6,6 +6,7 @@ import { AppFormat, AppRegistry } from './AppRegistry';
 import { LocalStorageApi } from '../bridge/LocalStorageApi';
 import { DB_NAME } from '../db/RdbManager';
 import { nowIso } from '../bridge/IdGen';
+import { copyInto, explainFsError } from './FileAccess';
 
 const TAG: string = 'CapsuleImporter';
 
@@ -161,17 +162,19 @@ export class CapsuleImporter {
   }
 
   async importFile(capsulePath: string): Promise<ImportOutcome> {
-    const fileName: string = capsulePath.substring(capsulePath.lastIndexOf('/') + 1);
+    const fileName: string = capsulePath.substring(capsulePath.lastIndexOf('/') + 1).split('?')[0];
     const displayGuess: string = fileName.replace(/\.capsule$/i, '');
     let scratch: string = '';
     try {
       scratch = await this.stageToScratch(displayGuess);
-      await fs.copyFile(capsulePath, scratch);
+      // 不用 fs.copyFile —— 来源可能是选择器给的 URI（file://docs/...），
+      // copyFile 是否接受 URI 取决于版本；open+read+write 在所有情况下都成立
+      copyInto(capsulePath, scratch);
       return await this.importStaged(scratch, displayGuess, fileName);
     } catch (err) {
       hilog.error(0x0000, TAG, '导入失败 %{public}s: %{public}s', fileName, JSON.stringify(err));
       return { ok: false, appId: '', name: displayGuess,
-        message: `导入失败：${err instanceof Error ? err.message : JSON.stringify(err)}` };
+        message: `打不开「${fileName}」：${explainFsError(err)}` };
     } finally {
       this.cleanupScratch(scratch);
     }
@@ -326,10 +329,12 @@ export class CapsuleImporter {
           ? `已导入「${name}」v${version}，带 ${seeded} 条数据`
           : `已更新「${name}」v${version}，数据保留` };
     } catch (err) {
+      // 走到这里说明文件已经复制进来了，失败在解析阶段 —— 所以措辞是
+      // "读不懂"而不是"打不开"，两者要排查的方向完全不同
       hilog.error(0x0000, TAG, '导入失败 %{public}s: %{public}s',
         sourceLabel, JSON.stringify(err));
       return { ok: false, appId: '', name: displayGuess,
-        message: `导入失败：${err instanceof Error ? err.message : JSON.stringify(err)}` };
+        message: `读不懂「${sourceLabel}」：${explainFsError(err)}` };
     } finally {
       // 只关数据库；临时文件的清理归调用方（cleanupScratch）——
       // 它们可能失败在打开之前，那时这里根本没有 store 可关

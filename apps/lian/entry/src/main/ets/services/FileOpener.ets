@@ -1,5 +1,6 @@
 // ReadOptions 是 kit 的顶层导出，不在 fileIo 命名空间里 —— 写 fs.ReadOptions 会编译不过
-import { picker, fileIo as fs, ReadOptions } from '@kit.CoreFileKit';
+import { picker } from '@kit.CoreFileKit';
+import { readHead } from './FileAccess';
 import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -109,16 +110,7 @@ export class FileOpener {
   }
 
   private async readHead(uri: string): Promise<string> {
-    const file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
-    try {
-      const buf: ArrayBuffer = new ArrayBuffer(SNIFF_BYTES);
-      const readOpts: ReadOptions = { offset: 0, length: SNIFF_BYTES };
-      const read: number = fs.readSync(file.fd, buf, readOpts);
-      const bytes: Uint8Array = new Uint8Array(buf, 0, read);
-      return new util.TextDecoder().decodeToString(bytes);
-    } finally {
-      fs.closeSync(file);
-    }
+    return readHead(uri, SNIFF_BYTES);
   }
 }
 

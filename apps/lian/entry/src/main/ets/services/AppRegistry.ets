@@ -2,6 +2,7 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { assertAppId } from '../db/RdbManager';
 
 const TAG: string = 'AppRegistry';
 
@@ -213,6 +214,48 @@ export class AppRegistry {
         await this.copyRawTree(childSrc, childDest);
       }
     }
+  }
+
+  /**
+   * 移除一个应用：删掉 `filesDir/apps/{appId}/` 整棵目录树。
+   *
+   * ## 数据是故意留下的
+   *
+   * 只删代码，`databases/` 和 `assets/` 里的东西一个都不动 —— 这不是偷懒，
+   * 是"代码与数据分离"这条决策的兑现点（§7.1）。把电梯游戏移除再重新导入，
+   * 它会从上次的分数接着玩，而不是回到 71。
+   *
+   * 这也是文档 §13.2 第 6 条的倾向。真要连数据一起清，那是另一个动作，
+   * 语义不同、风险也大得多，不该混进同一个按钮。
+   */
+  remove(appId: string): boolean {
+    assertAppId(appId);
+    const dir: string = this.appDirOf(appId);
+    if (!fs.accessSync(dir)) {
+      return false;
+    }
+    this.removeTree(dir);
+    hilog.info(0x0000, TAG, '已移除应用: %{public}s（数据保留）', appId);
+    return true;
+  }
+
+  /**
+   * 递归删目录。
+   *
+   * `rmdirSync` **不是递归的** —— 遇到非空目录直接抛 13900032
+   * （Directory not empty）。所以得自己走到叶子：先删文件，再删空目录。
+   */
+  private removeTree(path: string): void {
+    const names: string[] = fs.listFileSync(path);
+    for (let i = 0; i < names.length; i++) {
+      const child: string = `${path}/${names[i]}`;
+      if (fs.statSync(child).isDirectory()) {
+        this.removeTree(child);
+      } else {
+        fs.unlinkSync(child);
+      }
+    }
+    fs.rmdirSync(path);
   }
 
   /** 扫描已安装的应用。manifest 读不出来就跳过 —— 半个应用不该出现在列表里。 */

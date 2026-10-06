@@ -5,6 +5,19 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppFormat, AppRegistry } from './AppRegistry';
 import { ImportOutcome } from './CapsuleImporter';
 import { nowIso } from '../bridge/IdGen';
+import { explainFsError, readAllText } from './FileAccess';
+
+/** 从路径或 URI 取文件名。两者都可能带 query，先剥掉。 */
+function fileNameOf(pathOrUri: string): string {
+  const clean: string = pathOrUri.split('?')[0];
+  const slash: number = clean.lastIndexOf('/');
+  const name: string = slash >= 0 ? clean.substring(slash + 1) : clean;
+  try {
+    return decodeURIComponent(name);
+  } catch (err) {
+    return name.length > 0 ? name : '未命名文档';
+  }
+}
 
 /** 人类可读的体积，卡片上的状态行用。 */
 function humanSize(bytes: number): string {
@@ -118,15 +131,17 @@ export class BentoImporter {
   }
 
   async importFile(path: string): Promise<ImportOutcome> {
-    const fileName: string = path.substring(path.lastIndexOf('/') + 1);
+    const fileName: string = fileNameOf(path);
     try {
-      const html: string = fs.readTextSync(path);
+      // 走 readAllText 而不是 fs.readTextSync —— 来源可能是系统选择器给的
+      // URI（file://docs/...），直接用吃路径的接口会报 13900002 ENOENT
+      const html: string = readAllText(path);
       return await this.install(html, fileName, fileName);
     } catch (err) {
       hilog.error(0x0000, TAG, '导入失败 %{public}s: %{public}s',
         fileName, JSON.stringify(err));
       return { ok: false, appId: '', name: fileName,
-        message: `导入失败：${err instanceof Error ? err.message : JSON.stringify(err)}` };
+        message: `打不开「${fileName}」：${explainFsError(err)}` };
     }
   }
 
