@@ -11,6 +11,7 @@ import { LocalStorageApi } from '../bridge/LocalStorageApi';
 import { CapsuleImporter } from './CapsuleImporter';
 import { BentoImporter } from './BentoImporter';
 import { ImportOutcome } from './CapsuleImporter';
+import { FileOpener } from './FileOpener';
 
 /**
  * 容器进程级的共享状态。
@@ -35,6 +36,7 @@ export class LianHost {
   private importer: CapsuleImporter | null = null;
   /** 名字不能叫 bentoImporter —— 会和同名的方法冲突（ArkTS 不区分字段与方法） */
   private bento: BentoImporter | null = null;
+  private opener: FileOpener | null = null;
   private ready: boolean = false;
 
   static get(): LianHost {
@@ -58,6 +60,7 @@ export class LianHost {
     this.appRegistry = new AppRegistry(context);
     this.importer = new CapsuleImporter(context, this.appRegistry, this.localStore);
     this.bento = new BentoImporter(context, this.appRegistry);
+    this.opener = new FileOpener(context, this.importer, this.bento);
     await this.appRegistry.seedBuiltins();
     // 自动导入 filesDir/import/ 与 rawfile/samples/ 下待处理的外来应用。
     // 放在启动时而不是只在点按钮时跑，用户就只需要把文件放进去再重开应用。
@@ -120,6 +123,14 @@ export class LianHost {
       throw new Error('LianHost 尚未初始化');
     }
     return this.bento;
+  }
+
+  /** 「打开文件」—— 系统文件选择器 + 格式判定 + 分派。 */
+  fileOpener(): FileOpener {
+    if (this.opener === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.opener;
   }
 
   /** localStorage 的存储层。AppRunner 要用它的同步 dump 来做种子注入。 */

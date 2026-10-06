@@ -1,0 +1,65 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#17110E"
+    },
+
+    {
+      "name": "lacquer_ground",
+      "value": "#17110E"
+    },
+    {
+      "name": "lacquer_surface",
+      "value": "#241A14"
+    },
+    {
+      "name": "lacquer_surface_pressed",
+      "value": "#2E2119"
+    },
+    {
+      "name": "lacquer_hairline",
+      "value": "#382A20"
+    },
+
+    {
+      "name": "lacquer_ink",
+      "value": "#EDE3D4"
+    },
+    {
+      "name": "lacquer_ink_muted",
+      "value": "#8C7A6A"
+    },
+    {
+      "name": "lacquer_ink_faint",
+      "value": "#5E5148"
+    },
+
+    {
+      "name": "lacquer_accent",
+      "value": "#B8442E"
+    },
+    {
+      "name": "lacquer_accent_pressed",
+      "value": "#CE5238"
+    },
+    {
+      "name": "lacquer_accent_wash",
+      "value": "#3A1D16"
+    },
+
+    {
+      "name": "lacquer_gilt",
+      "value": "#C9A15E"
+    },
+    {
+      "name": "lacquer_gilt_wash",
+      "value": "#332818"
+    },
+
+    {
+      "name": "lacquer_badge_neutral",
+      "value": "#2B2620"
+    }
+  ]
+}

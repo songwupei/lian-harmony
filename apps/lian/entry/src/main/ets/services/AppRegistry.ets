@@ -8,12 +8,51 @@ const TAG: string = 'AppRegistry';
 /** 每个应用根目录下的 manifest.json（§9 的 .lian 解包后留下的那份）。 */
 const MANIFEST: string = 'manifest.json';
 
+/**
+ * 应用的来源格式。首页的徽章直接读它 —— 不靠解析 description 里的自然语言，
+ * 那种做法一旦文案调整就会悄悄失效。
+ */
+export enum AppFormat {
+  /** 奁自己的应用（随包或用 .lian 装的） */
+  BUILTIN = 'builtin',
+  /** 从桌面版 Capsule 的 .capsule 导入 */
+  CAPSULE = 'capsule',
+  /** 从 Bento 的 .bento.html 导入 */
+  BENTO = 'bento'
+}
+
 export interface AppManifest {
   appId: string;
   name: string;
   version: string;
   entry: string;
   description: string;
+  /** 缺失时按 BUILTIN 处理（老的应用目录没有这个字段） */
+  format: AppFormat;
+  /** 导入时间，ISO 8601。内置应用没有。 */
+  importedAt: string;
+}
+
+/** 徽章上显示的文字。 */
+export function formatLabel(f: AppFormat): string {
+  if (f === AppFormat.CAPSULE) {
+    return 'CAPSULE';
+  }
+  if (f === AppFormat.BENTO) {
+    return 'BENTO';
+  }
+  return '应用';
+}
+
+/** 把 manifest 里的字符串收敛成枚举，认不出的当 BUILTIN。 */
+export function parseFormat(v: Object): AppFormat {
+  if (v === AppFormat.CAPSULE || v === 'capsule') {
+    return AppFormat.CAPSULE;
+  }
+  if (v === AppFormat.BENTO || v === 'bento') {
+    return AppFormat.BENTO;
+  }
+  return AppFormat.BUILTIN;
 }
 
 function versionOfJson(text: string): string | null {
@@ -48,7 +87,9 @@ function fallbackManifest(appId: string): AppManifest {
     name: appId,
     version: '0.0.0',
     entry: 'index.html',
-    description: ''
+    description: '',
+    format: AppFormat.BUILTIN,
+    importedAt: ''
   };
 }
 
@@ -213,7 +254,9 @@ export class AppRegistry {
         name: typeof o['name'] === 'string' ? o['name'] as string : base.name,
         version: typeof o['version'] === 'string' ? o['version'] as string : base.version,
         entry: typeof entry === 'string' ? entry as string : base.entry,
-        description: typeof o['description'] === 'string' ? o['description'] as string : ''
+        description: typeof o['description'] === 'string' ? o['description'] as string : '',
+        format: parseFormat(o['format']),
+        importedAt: typeof o['importedAt'] === 'string' ? o['importedAt'] as string : ''
       };
     } catch (err) {
       hilog.error(0x0000, TAG, 'manifest 解析失败 %{public}s: %{public}s',

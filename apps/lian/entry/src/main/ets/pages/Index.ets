@@ -1,76 +1,67 @@
 import { router } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { AppManifest } from '../services/AppRegistry';
+import { AppFormat, AppManifest, formatLabel } from '../services/AppRegistry';
 import { LianHost } from '../services/LianHost';
 import { ImportOutcome } from '../services/CapsuleImporter';
+import { OpenResult } from '../services/FileOpener';
+import { Lacquer } from '../components/Tokens';
 
 const TAG: string = 'Index';
 
 /**
- * 奁的首页：列出已安装的应用。
+ * 奁 · 首页
  *
- * 沙箱里的数据是异步就绪的（RDB 初始化 + 首次运行铺内置应用），所以这里
- * 用轮询等待而不是一次性读取 —— 首帧就 scan 只会拿到空列表。
+ * ## 设计说明
+ *
+ * 「奁」是古代的漆器盒子 —— 一个装东西的容器，装的是应用。所以视觉从漆器
+ * 取：暖黑的漆底、内壁的朱红、铜鎏金的配件、螺钿镶嵌的暖白。完整理由和
+ * token 表见 components/Tokens.ets。
+ *
+ * 两处刻意的克制：
+ *
+ * 1. **圆角是分的**。面板 8（漆盒是硬边的）、徽章 3、按钮全圆 —— 唯一的圆是
+ *    打开按钮，那是漆盒上的铜扣。参考站点那种"所有东西一个圆角值 + 同一种
+ *    柔和阴影"是最容易认出的模板感来源。
+ *
+ * 2. **只做一处动效**：导入完成时新条目"落"进列表并短暂亮起，像把东西放进
+ *    盒子。不做逐项淡入、不做每张卡片的按压缩放 —— 那些是"任何页面都能加"
+ *    的效果，加了反而更像自动生成的。
+ *
+ * ## 格式徽章
+ *
+ * 两种格式 = 两种把材料嵌进漆里的工艺：
+ *   capsule → 螺钿（贝壳嵌片的暖白）
+ *   bento   → 描金（金色勾线）
+ *
+ * 徽章写小写，因为它就是文件后缀本身 —— 写 "CAPSULE" 反而丢了这个信息，
+ * 而且全大写标签是个很常见的模板特征。
  */
 @Entry
 @Component
 struct Index {
   @State apps: AppManifest[] = [];
   @State loading: boolean = true;
-  @State importStatus: string = '';
-
-  /**
-   * 两种格式都扫一遍。
-   *
-   * 拆成一个 async 方法而不是在 then 里嵌套：ArkTS 对箭头函数的返回类型
-   * 推断很严格（arkts-no-implicit-return-types），链式 then 里再返回 Promise
-   * 会直接编译不过。
-   */
-  private async importAll(): Promise<ImportOutcome[]> {
-    const capsules: ImportOutcome[] = await LianHost.get().capsuleImporter().importPending();
-    const bentos: ImportOutcome[] = await LianHost.get().bentoImporter().importPending();
-    const all: ImportOutcome[] = [];
-    for (let i = 0; i < capsules.length; i++) {
-      all.push(capsules[i]);
-    }
-    for (let i = 0; i < bentos.length; i++) {
-      all.push(bentos[i]);
-    }
-    return all;
-  }
-
-  /** 扫描并导入待处理的 .capsule 与 .bento.html，完事刷新列表。 */
-  private runImport(): void {
-    this.importStatus = '正在导入…';
-    this.importAll().then((outcomes: ImportOutcome[]) => {
-      if (outcomes.length === 0) {
-        this.importStatus = '没有找到 .capsule 或 .bento.html 文件';
-        return;
-      }
-      const lines: string[] = [];
-      for (let i = 0; i < outcomes.length; i++) {
-        lines.push(outcomes[i].ok ? `✓ ${outcomes[i].message}` : `✗ ${outcomes[i].message}`);
-      }
-      this.importStatus = lines.join('\n');
-      this.refresh();
-    }).catch((err: BusinessError) => {
-      this.importStatus = `导入出错：${err.message}`;
-    });
-  }
+  @State busy: boolean = false;
+  /** 导入结果提示。空串表示不显示 */
+  @State notice: string = '';
+  @State noticeOk: boolean = true;
+  /** 刚导入的应用 id —— 它会被短暂点亮，然后落回常态 */
+  @State litId: string = '';
 
   aboutToAppear(): void {
     this.waitForHost(0);
   }
 
   private waitForHost(attempt: number): void {
-    const host: LianHost = LianHost.get();
-    if (host.isReady()) {
+    if (LianHost.get().isReady()) {
       this.refresh();
       return;
     }
-    if (attempt > 50) {          // ≈5 秒还没就绪，放弃并提示
+    if (attempt > 50) {
       this.loading = false;
+      this.notice = '容器启动失败';
+      this.noticeOk = false;
       return;
     }
     setTimeout(() => {
@@ -88,76 +79,256 @@ struct Index {
     this.loading = false;
   }
 
-  build() {
+  /** 打开系统文件选择器，选中的文件按格式分派给对应的导入器。 */
+  private openFile(): void {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.notice = '';
+    LianHost.get().fileOpener().pickAndOpen().then((res: OpenResult | null) => {
+      this.busy = false;
+      if (res === null) {
+        return;   // 用户取消，不提示
+      }
+      this.noticeOk = res.ok;
+      this.notice = res.message;
+      if (res.ok) {
+        this.refresh();
+        this.lightUp(res.appId);
+      }
+    }).catch((err: BusinessError) => {
+      this.busy = false;
+      this.noticeOk = false;
+      this.notice = `打开失败：${err.message}`;
+    });
+  }
+
+  /** 兼容旧的「扫描 import/ 目录」路径，调试时不用拔插设备。 */
+  private scanImport(): void {
+    if (this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.importAll().then((outcomes: ImportOutcome[]) => {
+      this.busy = false;
+      if (outcomes.length === 0) {
+        this.noticeOk = true;
+        this.notice = 'import/ 目录里没有待导入的文件';
+        return;
+      }
+      this.noticeOk = true;
+      this.notice = outcomes[0].message;
+      this.refresh();
+    }).catch((err: BusinessError) => {
+      this.busy = false;
+      this.noticeOk = false;
+      this.notice = `导入失败：${err.message}`;
+    });
+  }
+
+  private async importAll(): Promise<ImportOutcome[]> {
+    const capsules: ImportOutcome[] = await LianHost.get().capsuleImporter().importPending();
+    const bentos: ImportOutcome[] = await LianHost.get().bentoImporter().importPending();
+    const all: ImportOutcome[] = [];
+    for (let i = 0; i < capsules.length; i++) {
+      all.push(capsules[i]);
+    }
+    for (let i = 0; i < bentos.length; i++) {
+      all.push(bentos[i]);
+    }
+    return all;
+  }
+
+  /**
+   * 唯一的动效：新条目亮起再落回。
+   *
+   * 用 animateTo 而不是逐帧做位移 —— 这里的意图是"提示刚发生了什么"，
+   * 不是表演。亮一下 + 轻微上浮就够了，1.4 秒后自动收回。
+   */
+  private lightUp(appId: string): void {
+    if (appId.length === 0) {
+      return;
+    }
+    animateTo({ duration: 260, curve: Curve.EaseOut }, () => {
+      this.litId = appId;
+    });
+    setTimeout(() => {
+      animateTo({ duration: 620, curve: Curve.EaseInOut }, () => {
+        this.litId = '';
+      });
+    }, 1400);
+  }
+
+  // ────────────────────────── 片段 ──────────────────────────
+
+  /** 印章式标记：把「奁」这个字本身当标识，而不是另画一个图标。 */
+  @Builder
+  seal() {
+    Text('奁')
+      .fontSize(Lacquer.SIZE_SEAL)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(Lacquer.INK)
+      .width(52)
+      .height(52)
+      .textAlign(TextAlign.Center)
+      .backgroundColor(Lacquer.SURFACE)
+      .borderRadius(Lacquer.RADIUS_SEAL)
+      .border({ width: 1, color: Lacquer.HAIRLINE })
+  }
+
+  @Builder
+  header() {
+    Row() {
+      this.seal()
+      Blank()
+      Text(this.apps.length > 0 ? `${this.apps.length} 件` : '')
+        .fontSize(Lacquer.SIZE_BODY)
+        .fontColor(Lacquer.INK_MUTED)
+        .letterSpacing(0.5)
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ bottom: 18 })
+  }
+
+  @Builder
+  openButton() {
+    Row() {
+      Text('＋')
+        .fontSize(19)
+        .fontColor(Lacquer.INK)
+        .margin({ right: 8 })
+      Text(this.busy ? '正在打开…' : '打开文件')
+        .fontSize(16)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(Lacquer.INK)
+        .letterSpacing(0.4)
+    }
+    .width('100%')
+    .height(52)
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(Lacquer.ACCENT)
+    .borderRadius(Lacquer.RADIUS_PILL)
+    .opacity(this.busy ? 0.6 : 1)
+    .onClick(() => {
+      this.openFile();
+    })
+  }
+
+  @Builder
+  noticeBar() {
+    Row() {
+      Text(this.notice)
+        .fontSize(Lacquer.SIZE_BODY)
+        .fontColor(this.noticeOk ? Lacquer.INK_MUTED : Lacquer.ACCENT)
+        .layoutWeight(1)
+      Text('×')
+        .fontSize(17)
+        .fontColor(Lacquer.INK_FAINT)
+        .padding({ left: 12 })
+        .onClick(() => {
+          this.notice = '';
+        })
+    }
+    .width('100%')
+    .padding({ top: 12, bottom: 4 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 格式徽章。两种格式用两种镶嵌工艺区分。 */
+  @Builder
+  badge(format: AppFormat) {
+    Text(formatLabel(format))
+      .fontSize(Lacquer.SIZE_LABEL)
+      .letterSpacing(1.1)
+      .fontColor(badgeInk(format))
+      .backgroundColor(badgeGround(format))
+      .borderRadius(Lacquer.RADIUS_BADGE)
+      .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+  }
+
+  @Builder
+  appRow(app: AppManifest) {
     Column() {
       Row() {
-        Text('奁')
-          .fontSize(28)
-          .fontWeight(FontWeight.Bold)
-        Blank()
-        Text(`${this.apps.length} 个应用`)
-          .fontSize(13)
-          .fontColor('#8A8A8E')
-      }
-      .width('100%')
-      .padding({ left: 20, right: 20, top: 20, bottom: 4 })
-
-      // 导入入口。.capsule 放在 filesDir/import/ 下，启动时会自动导入；
-      // 这个按钮是给"不想重开应用"的场合用的。
-      Row() {
-        Text(this.importStatus.length > 0 ? this.importStatus : '把 .capsule 放进 import/ 目录可导入')
-          .fontSize(12)
-          .fontColor(this.importStatus.length > 0 ? '#2F6FEB' : '#A1A1A6')
+        Text(app.name)
+          .fontSize(Lacquer.SIZE_NAME)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Lacquer.INK)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Text('扫描导入')
-          .fontSize(13)
-          .fontColor('#2F6FEB')
-          .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-          .onClick(() => {
-            this.runImport();
-          })
+        // @Builder 返回 void，不能链式加 .margin()，所以包一层
+        Row() {
+          this.badge(app.format)
+        }
+        .margin({ left: 12 })
       }
       .width('100%')
-      .padding({ left: 20, right: 20, bottom: 12 })
+      .alignItems(VerticalAlign.Top)
+
+      if (app.description.length > 0) {
+        Text(app.description)
+          .fontSize(Lacquer.SIZE_BODY)
+          .fontColor(Lacquer.INK_MUTED)
+          .margin({ top: 6 })
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding(Lacquer.PANEL_PAD)
+    .backgroundColor(this.litId === app.appId ? Lacquer.ACCENT_WASH : Lacquer.SURFACE)
+    .borderRadius(Lacquer.RADIUS_PANEL)
+    .border({
+      width: 1,
+      color: this.litId === app.appId ? Lacquer.ACCENT : Lacquer.HAIRLINE
+    })
+  }
+
+  @Builder
+  emptyState() {
+    Column() {
+      Text('盒子里还是空的')
+        .fontSize(Lacquer.SIZE_NAME)
+        .fontColor(Lacquer.INK_MUTED)
+      Text('打开一个 .capsule 或 .bento.html 放进来')
+        .fontSize(Lacquer.SIZE_BODY)
+        .fontColor(Lacquer.INK_FAINT)
+        .margin({ top: 10 })
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .justifyContent(FlexAlign.Center)
+  }
+
+  build() {
+    Column() {
+      this.header()
+      this.openButton()
+
+      if (this.notice.length > 0) {
+        this.noticeBar()
+      }
 
       if (this.loading) {
         Column() {
-          LoadingProgress().width(48).height(48)
-          Text('正在准备…').fontSize(13).fontColor('#8A8A8E').margin({ top: 12 })
+          LoadingProgress()
+            .width(40)
+            .height(40)
+            .color(Lacquer.INK_MUTED)
         }
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.apps.length === 0) {
-        Column() {
-          Text('还没有应用').fontSize(15).fontColor('#8A8A8E')
-          Text('把 .lian 装进 filesDir/apps/ 后回到这里')
-            .fontSize(12).fontColor('#B0B0B5').margin({ top: 8 })
-        }
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
+        this.emptyState()
       } else {
-        List({ space: 10 }) {
+        List({ space: Lacquer.PANEL_GAP }) {
           ForEach(this.apps, (app: AppManifest) => {
             ListItem() {
-              Row() {
-                Column() {
-                  Text(app.name).fontSize(16).fontWeight(FontWeight.Medium)
-                  Text(`${app.appId} · v${app.version}`)
-                    .fontSize(12).fontColor('#8A8A8E').margin({ top: 4 })
-                  if (app.description.length > 0) {
-                    Text(app.description)
-                      .fontSize(12).fontColor('#B0B0B5').margin({ top: 2 })
-                  }
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
-
-                Text('›').fontSize(22).fontColor('#C7C7CC')
-              }
-              .width('100%')
-              .padding(16)
-              .backgroundColor('#FFFFFF')
-              .borderRadius(12)
+              this.appRow(app)
             }
             .onClick(() => {
               router.pushUrl({
@@ -171,11 +342,39 @@ struct Index {
         }
         .layoutWeight(1)
         .width('100%')
-        .padding({ left: 16, right: 16 })
+        .scrollBar(BarState.Off)
+        // 长按走调试用的目录导入 —— 正常用户不该看到这条路径
+        .gesture(LongPressGesture().onAction(() => {
+          this.scanImport();
+        }))
+        .padding({ top: 16 })
       }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('#F5F5F7')
+    .backgroundColor(Lacquer.GROUND)
+    .padding({ left: Lacquer.GUTTER, right: Lacquer.GUTTER, top: 20 })
   }
+}
+
+/** 徽章底色：朱红/描金的淡底，同色系，不抢眼但足够区分。 */
+function badgeGround(format: AppFormat): Resource {
+  if (format === AppFormat.CAPSULE) {
+    return Lacquer.BADGE_NEUTRAL;
+  }
+  if (format === AppFormat.BENTO) {
+    return Lacquer.GILT_WASH;
+  }
+  return Lacquer.GROUND;
+}
+
+/** 徽章文字色。 */
+function badgeInk(format: AppFormat): Resource {
+  if (format === AppFormat.CAPSULE) {
+    return Lacquer.INK;
+  }
+  if (format === AppFormat.BENTO) {
+    return Lacquer.GILT;
+  }
+  return Lacquer.INK_MUTED;
 }

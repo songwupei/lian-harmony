@@ -2,9 +2,10 @@ import { relationalStore } from '@kit.ArkData';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { AppRegistry } from './AppRegistry';
+import { AppFormat, AppRegistry } from './AppRegistry';
 import { LocalStorageApi } from '../bridge/LocalStorageApi';
 import { DB_NAME } from '../db/RdbManager';
+import { nowIso } from '../bridge/IdGen';
 
 const TAG: string = 'CapsuleImporter';
 
@@ -283,7 +284,12 @@ export class CapsuleImporter {
         name: name,
         version: version,
         entry: 'index.html',
-        description: `从 .capsule 导入（来源 ${sourceLabel}）`
+        // 描述会显示在首页卡片上，保持短 —— 来源信息对用户没什么意义
+        description: storage.size > 0
+          ? `带 ${storage.size} 项存档数据`
+          : 'Capsule 应用',
+        format: AppFormat.CAPSULE,
+        importedAt: nowIso()
       }, null, 2));
 
       /*

@@ -2,8 +2,17 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { AppRegistry } from './AppRegistry';
+import { AppFormat, AppRegistry } from './AppRegistry';
 import { ImportOutcome } from './CapsuleImporter';
+import { nowIso } from '../bridge/IdGen';
+
+/** 人类可读的体积，卡片上的状态行用。 */
+function humanSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / 1048576).toFixed(1)} MB`;
+  }
+  return `${Math.round(bytes / 1024)} KB`;
+}
 
 const TAG: string = 'BentoImporter';
 
@@ -138,11 +147,13 @@ export class BentoImporter {
     this.writeText(`${dir}/manifest.json`, JSON.stringify({
       appId: appId,
       name: name,
-      // bento 文档里没有版本号字段，每次导入都当作最新 —— 文档是内容不是代码，
-      // 用文件本身的体积和标题区分就够了
+      // bento 文档里没有版本号字段，每次导入都当作最新 —— 文档是内容不是代码
       version: '1.0.0',
       entry: 'index.html',
-      description: `Bento 文档（来源 ${sourceLabel}）`
+      // 卡片上徽章已经说明是 bento 了，这里只补体积，不重复格式名
+      description: humanSize(html.length),
+      format: AppFormat.BENTO,
+      importedAt: nowIso()
     }, null, 2));
 
     hilog.info(0x0000, TAG, '%{public}s %{public}s → %{public}s (%{public}d 字节)',

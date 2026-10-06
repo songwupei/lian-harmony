@@ -9,6 +9,7 @@ import { LianHost } from '../services/LianHost';
 import { appEntryUrl } from '../web/LianScheme';
 import { mimeOf, RouteKind, RouteResult, routeLianUrl, isEntryDocument } from '../web/SchemeRouter';
 import { injectShim } from '../web/ShimInjector';
+import { Lacquer } from '../components/Tokens';
 
 const TAG: string = 'AppRunner';
 
@@ -191,7 +192,7 @@ struct AppRunner {
         promptAction.showDialog({
           title: '来自应用的消息',
           message: event.message,
-          buttons: [{ text: '知道了', color: '#2F6FEB' }]
+          buttons: [{ text: '知道了', color: Lacquer.ACCENT }]
         }).then(() => {
           event.result.handleConfirm();
         }).catch(() => {
@@ -203,8 +204,8 @@ struct AppRunner {
         promptAction.showDialog({
           message: event.message,
           buttons: [
-            { text: '取消', color: '#6E6E73' },
-            { text: '确定', color: '#2F6FEB' }
+            { text: '取消', color: Lacquer.INK_MUTED },
+            { text: '确定', color: Lacquer.ACCENT }
           ]
         }).then((res: promptAction.ShowDialogSuccessResponse) => {
           if (res.index === 1) {
@@ -225,7 +226,7 @@ struct AppRunner {
         promptAction.showDialog({
           title: '暂不支持输入框',
           message: `${event.message}\n\n（奁当前版本还不支持 prompt，这次操作已取消）`,
-          buttons: [{ text: '知道了', color: '#2F6FEB' }]
+          buttons: [{ text: '知道了', color: Lacquer.ACCENT }]
         }).then(() => {
           event.result.handleCancel();
         }).catch(() => {
@@ -254,11 +255,13 @@ struct AppRunner {
 
   build() {
     Column() {
-      // 顶栏：应用名 + 返回
+      // 顶栏：应用名 + 返回。
+      // 用漆奁的配色而不是浅色 —— 运行页和首页是一体的，顶栏跳成白底会很割裂。
+      // 应用自己的页面有 design-system.css，那是另一套，互不干扰。
       Row() {
         Text('‹ 返回')
           .fontSize(16)
-          .fontColor('#2F6FEB')
+          .fontColor(Lacquer.INK)
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
           .onClick(() => {
             router.back();
@@ -266,18 +269,21 @@ struct AppRunner {
         Text(this.appName)
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
+          .fontColor(Lacquer.INK)
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text('  ').width(60)
       }
       .width('100%')
-      .backgroundColor('#F5F5F7')
+      .backgroundColor(Lacquer.SURFACE)
 
       if (this.loadError.length > 0) {
         Column() {
           Text(this.loadError)
             .fontSize(14)
-            .fontColor('#C0392B')
+            .fontColor(Lacquer.ACCENT)
             .padding(24)
         }
         .layoutWeight(1)
