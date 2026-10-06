@@ -40,6 +40,14 @@ lian-app/
 `versionCode` 是整数，用 `major*1000000 + minor*1000 + patch` 编码 semver ——
 每次补丁版正好 +1，肉眼能对上：`0.1.0 → 1000`、`0.1.1 → 1001`、`0.2.0 → 2000`。
 
+> **⚠️ 只能增不能减**。HarmonyOS 会拒绝安装 versionCode 更低的包，报
+> `install version down`（code 9568263）。定这套编号时踩过一次：从最初的占位值
+> `1.0.0 / 1000000` 改到 `0.1.0 / 1000` 是**降级**，只能卸载重装一次
+> （`hdc uninstall com.songwupei.lian`），代价是丢掉应用沙箱里的数据 ——
+> 手机上的 `.capsule` 之类的用户文件不受影响，它们在应用沙箱外面。
+>
+> 换编号方案时先确认新方案的最小值大于上一版的 versionCode。
+
 ## 构建
 
 ```bash
