@@ -455,6 +455,47 @@ possibly 'null'` —— 看起来像空指针问题，实际是名字撞了，�
 **规避方式**：`LianHost` 里所有 getter 方法的字段名都去掉 `er` 后缀
 （`importer`/`bento`/`bentoUpdate`/`opener`），和同名的 getter 拉开距离。
 
+### 1.5 项目外的 HAR：编译通过但**装机即闪退**
+
+共享 HAR 放在应用工程目录之外（`shared/lian-sync`，符合文档 §11 的布局）时，
+有三个坑串联，而且**前两个在编译期完全看不出来**：
+
+**坑一：不声明成模块 → 记录名用错前缀**
+
+只在 `entry/oh-package.json5` 里加 `file:` 依赖是不够的。hvigor 会把 HAR 的
+源码当外部代码编进 `modules.abc`，但记录名用的是**应用项目名**而不是 HAR 包名：
+
+```
+abc 里实际是:  lian/ets/index          ← lian 是 apps/lian 项目名
+代码里 import:  from 'lian-sync'         → 编译成 lian-sync/ets/index
+装机运行:       cannot find record 'com.songwupei.lian/entry@lian/ets/index'
+                → Kill Reason: Js Error → 闪退
+```
+
+**解法**：在应用根的 `build-profile.json5` 的 `modules` 里显式声明这个 HAR。
+
+**坑二：模块名不能有连字符**
+
+声明成模块之后，`module.json5` 的 schema 校验会拦下 `lian-sync`：
+
+```
+instancePath: 'module.name',
+pattern: '^[a-zA-Z][0-9a-zA-Z_.]*$'      ← 连字符不在允许集里
+```
+
+所以模块名、包名、依赖键、代码里的 import **全部**要改成 `lianSync`。
+
+**坑三：HAR 入口的位置**
+
+入口文件放在 HAR 根目录（DevEco 默认布局）时，ArkTS 编译器会把 HAR 内部的
+相对导入判成"跨模块"，报一堆 `Cannot import files outside of the current
+module`。把入口挪进 `src/main/ets/index.ets` 并在 `oh-package.json5` 的
+`main` 里指过去就好了。
+
+**这一串的教训**：跨工程共享代码在这个工具链上不是"配个路径就行"。
+三个坑里有两个只在运行时暴露，而且报错信息（`cannot find record`）不指向
+任何一条真正的原因。
+
 ### 2. `$r()` 在页面里才能用，返回类型是 `Resource` 不是 `string`
 
 颜色 token 从字面量改成资源引用（为了跟随系统深浅色）之后，所有接收它的

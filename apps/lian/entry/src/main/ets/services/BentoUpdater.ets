@@ -1,6 +1,6 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { downloadText } from 'lian-sync';
+import { downloadText } from 'lianSync';
 import { AppRegistry } from './AppRegistry';
 
 const TAG: string = 'BentoUpdater';

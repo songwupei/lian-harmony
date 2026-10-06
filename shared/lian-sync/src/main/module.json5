@@ -1,6 +1,6 @@
 {
   "module": {
-    "name": "lian-sync",
+    "name": "lianSync",
     "type": "har",
     "deviceTypes": ["phone", "tablet"]
   }

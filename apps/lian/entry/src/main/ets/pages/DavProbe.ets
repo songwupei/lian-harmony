@@ -1,7 +1,7 @@
 import { router } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Lacquer } from '../components/Tokens';
-import { probeJianguoyun, ProbeReport, ProbeStep, TransportEntry } from 'lian-sync';
+import { probeJianguoyun, ProbeReport, ProbeStep, TransportEntry } from 'lianSync';
 
 const TAG: string = 'DavProbe';
 

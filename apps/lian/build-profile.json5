@@ -24,6 +24,20 @@
       "targets": [
         { "name": "default", "applyToProducts": ["default"] }
       ]
+    },
+    // 共享 HAR 声明成模块。
+    //
+    // 不声明的话，hvigor 只会把它当外部源码 —— 结果是它的代码被编进 abc，
+    // 但记录名用的是**应用项目名**（lian）而不是 HAR 包名（lian-sync），
+    // 于是应用里的 `from 'lian-sync'` 在运行时解析不到，**启动即闪退**：
+    //   cannot find record 'com.songwupei.lian/entry@lian/ets/index'
+    // 这个错在编译期完全看不出来，只有装到设备上跑才会暴露。
+    {
+      "name": "lianSync",
+      "srcPath": "../../shared/lian-sync",
+      "targets": [
+        { "name": "default", "applyToProducts": ["default"] }
+      ]
     }
   ]
 }
