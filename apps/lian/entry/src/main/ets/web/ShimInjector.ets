@@ -42,6 +42,41 @@ function escapeForInlineScript(json: string): string {
 /** 应用可声明的最低 API 版本，容器据此决定行为（§2.1 的约束之一）。 */
 export const API_VERSION_META: string = 'capsule-api-version';
 
+/** 应用声明的品牌色。 */
+export const THEME_COLOR_META: string = 'capsule-theme-color';
+
+/**
+ * 读应用声明的主题色，读不到返回空串。
+ *
+ * ## 这是宿主**必须**做的一件事
+ *
+ * 设计系统里主色是 `--primary: var(--primary-seed)`，而 `--primary-seed`
+ * 的默认值是薄荷绿 `#34d399`。应用要换自己的品牌色，只能声明这个 meta，
+ * **由宿主读出来覆盖** —— 它自己改不了：设计系统在它前面加载，
+ * 它写 `--primary-seed` 也改不动已经算好的 `var(--primary)`。
+ *
+ * 容器不读的话，所有应用都长成同一个绿色。电梯游戏声明的 `#f59e0b`、
+ * Capsule Notes 声明的 `#8b5cf6` 全部被忽略 —— 而应用侧完全无从察觉，
+ * 因为它们的 CSS 语法没错、值也对，只是没人去读那个 meta。
+ *
+ * ## 只接受纯色值
+ *
+ * 这个字符串是从**应用文件里读来的**，会被拼进一段 `<style>`。
+ * 宽松匹配等于给应用一个 CSS 注入点（`content="</style><script>..."`）。
+ * 所以只认 `#rgb` / `#rrggbb` / `#rrggbbaa` 这种形状，别的当没写。
+ */
+export function readThemeColor(html: string): string {
+  const re: RegExp = new RegExp(
+    `<meta[^>]*\\bname\\s*=\\s*["']?${THEME_COLOR_META}["']?[^>]*>`, 'i');
+  const tag: RegExpMatchArray | null = html.match(re);
+  if (tag === null) {
+    return '';
+  }
+  const m: RegExpMatchArray | null =
+    tag[0].match(/content\s*=\s*["']?\s*(#[0-9a-fA-F]{3,8})/);
+  return m !== null && m.length > 1 ? m[1] : '';
+}
+
 /** 容器当前支持的 API 版本。 */
 export const SUPPORTED_API_VERSION: number = 1;
 
@@ -62,6 +97,23 @@ export function readApiVersion(html: string): number {
   }
   const v: number = parseInt(m[1], 10);
   return isNaN(v) ? SUPPORTED_API_VERSION : v;
+}
+
+/**
+ * 插到 `</head>` 之前。
+ *
+ * 主题色覆盖必须走这个位置而不是 insertAfterHead：`<head>` 里先加载了
+ * 设计系统（`<link rel="stylesheet" href="/v1/design-system.css">`），
+ * 而 CSS 里同优先级的声明**后出现的赢**。插在 head 开头的话，
+ * `--primary-seed` 会被设计系统里的默认值盖回去，白写。
+ */
+function insertBeforeHeadEnd(html: string, tag: string): string {
+  const at: number = html.toLowerCase().lastIndexOf('</head>');
+  if (at < 0) {
+    // 没有 head：接在最后。CSS 后出现仍然赢，行为反而更稳。
+    return html + '\n' + tag;
+  }
+  return html.substring(0, at) + tag + '\n' + html.substring(at);
 }
 
 function insertAfterHead(html: string, tag: string): string {
@@ -99,5 +151,12 @@ export function injectShim(html: string, lsJson: string): string {
   }
   const seed: string = seedScript(escapeForInlineScript(lsJson));
   // 种子在前、垫片在后 —— 顺序不能反
-  return insertAfterHead(html, `${seed}\n${SHIM_TAG}`);
+  let out: string = insertAfterHead(html, `${seed}\n${SHIM_TAG}`);
+
+  // 主题色覆盖：必须在设计系统之后，否则会被默认的薄荷绿盖回去
+  const color: string = readThemeColor(out);
+  if (color.length > 0) {
+    out = insertBeforeHeadEnd(out, `<style>:root{--primary-seed:${color};}</style>`);
+  }
+  return out;
 }

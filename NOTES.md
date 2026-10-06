@@ -660,6 +660,74 @@ CREATE TABLE doc_asset_blobs (id TEXT PRIMARY KEY, data BLOB NOT NULL) STRICT;
 
 ---
 
+## 四之五、设计系统必须是**真的那一份**（两个显示 bug）
+
+用户反馈「capsule 显示效果和网页版差距很大」。两个独立原因，都出在容器
+该提供而没提供的东西上。
+
+### 一、`design-system.css` 是手写的近似版，缺 30 个 token
+
+容器通过 `/v1/design-system.css` 给应用提供设计系统。最初那份是照着
+shadcn 的命名自己写的，10678 字节、50 条规则。
+
+对账之后：**应用用到的 41 个变量里，30 个没定义**。
+
+```
+间距  --space-2xs/xs/sm/md/lg/xl/2xl   ← 排版全废的元凶
+字号  --text-xs/sm/base/lg/2xl/3xl、--tracking-tight、--font-sans
+圆角  --radius-sm/md/lg/full
+阴影  --shadow-md/lg
+颜色  --primary-hover、--border-hover、--destructive-bg、--primary-text
+```
+
+后果比"颜色不对"严重得多：**`var()` 未定义会让整条声明失效**。应用写的
+`padding: var(--space-xl) var(--space-2xl)` 整条被丢掉，内容就贴到边上、
+右侧被切掉。同理字号、圆角、阴影全没了。
+
+（这和项目早期踩过的是同一类 bug —— 当时是 `--border` 未定义导致边框全失效。
+**判据：看到"某类样式整体消失"，先查 `var()` 有没有定义，而不是去调对比度。**）
+
+**真值从哪来**：`~/Downloads/Capsule_0.5.2_amd64.deb` 里的
+`usr/bin/capsule-app` 内嵌了完整的 `design-system.css`（21788 字符、
+100 条规则、90 个变量）。用 ar + tar 解开，再按
+`/* --- DESIGN TOKENS` 到 `/*! tailwindcss` 之间的边界提取。
+
+**这次的教训**：这个文件不是"随便实现一份就行"的东西 —— 它是**应用和宿主
+之间的契约**。应用按 Capsule 的设计系统写 CSS，宿主要么提供同一份，
+要么应用的样式就整片失效。近似版看着像能用（颜色确实对），但尺度 token
+一个都没有。
+
+### 二、容器没读 `capsule-theme-color`
+
+设计系统里 `--primary: var(--primary-seed)`，默认值是薄荷绿 `#34d399`。
+应用要换品牌色只能声明：
+
+```html
+<meta name="capsule-theme-color" content="#f59e0b">   <!-- 电梯游戏 -->
+<meta name="capsule-theme-color" content="#8b5cf6">   <!-- Capsule Notes -->
+```
+
+**由宿主读出来覆盖。** 应用自己改不了 —— 设计系统在它前面加载，它写
+`--primary-seed` 也动不了已经算好的 `var(--primary)`。
+
+容器不读的后果：**所有应用都长成同一个绿色**，而应用侧完全无从察觉
+（它的 CSS 语法没错、值也对，只是没人读那个 meta）。
+
+修法在 `ShimInjector`：读 meta，插一段
+`<style>:root{--primary-seed:#xxx;}</style>`。位置必须在 `</head>` 之前、
+**设计系统之后** —— CSS 同优先级下后出现的赢，插在 head 开头会被
+默认值盖回去。只接受 `#rgb`/`#rrggbb`/`#rrggbbaa`，因为这段字符串是从
+应用文件里读来再拼进 `<style>` 的，宽松匹配等于给应用一个注入点。
+
+### 关于那份 CSS 的来源
+
+它是从桌面版 Capsule 的二进制里提取的，**不是自己写的**。作为本地运行的
+容器，应用按这套系统写样式，宿主提供同一份才能正确渲染。**但如果要把奁
+分发出去，这个文件的来源要单独考虑** —— 它是别人产品的一部分，
+不是公开规范。记在 `TODO.md` 里。
+
+---
+
 ## 五、两代应用模型
 
 `电梯小司机.capsule` 揭示了一件文档里没写的事：**现有应用不用 `window.capsule`**。
