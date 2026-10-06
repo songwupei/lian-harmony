@@ -1,0 +1,10 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "lian-sync",
+  "version": "1.0.0",
+  "description": "奁·简 共用的同步层：WebDAV 传输、打包、加密",
+  "main": "Index.ets",
+  "author": "songwupei",
+  "license": "MIT",
+  "dependencies": {}
+}

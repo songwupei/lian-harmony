@@ -1,0 +1,7 @@
+{
+  "module": {
+    "name": "lian-sync",
+    "type": "har",
+    "deviceTypes": ["phone", "tablet"]
+  }
+}

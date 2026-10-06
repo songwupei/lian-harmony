@@ -6,6 +6,7 @@ import { LianHost } from '../services/LianHost';
 import { ImportOutcome } from '../services/CapsuleImporter';
 import { OpenResult } from '../services/FileOpener';
 import { Lacquer } from '../components/Tokens';
+import { Theme } from '../services/Theme';
 
 const TAG: string = 'Index';
 
@@ -48,6 +49,14 @@ struct Index {
   @State noticeOk: boolean = true;
   /** 刚导入的应用 id —— 它会被短暂点亮，然后落回常态 */
   @State litId: string = '';
+  /**
+   * 当前是不是深色。
+   *
+   * 必须是 @State：Theme 是普通类，改它不会触发 UI 重建，按钮上的字就不会变。
+   * 样式本身（背景、文字色）走的是资源限定符，会跟着 setColorMode 自动刷；
+   * 只有这**一个字符串**需要手动同步。
+   */
+  @State isDark: boolean = Theme.isDark();
 
   aboutToAppear(): void {
     this.waitForHost(0);
@@ -237,10 +246,42 @@ struct Index {
         .fontSize(Lacquer.SIZE_BODY)
         .fontColor(Lacquer.INK_MUTED)
         .letterSpacing(0.5)
+      this.themeToggle()
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ bottom: 18 })
+  }
+
+  /**
+   * 深浅色切换。
+   *
+   * 按钮上写的是**点了会得到什么**（当前深色就写"浅色"），不是当前状态 ——
+   * 写当前状态的话，用户得先想"那按下去会变成什么"，多一步。
+   *
+   * 长按回到跟随系统：这是个低频但需要的操作，不适合占一个可见位置，
+   * 也不该完全没有入口。
+   */
+  @Builder
+  themeToggle() {
+    Text(this.isDark ? '浅色' : '深色')
+      .fontSize(Lacquer.SIZE_LABEL)
+      .letterSpacing(1)
+      .fontColor(Lacquer.INK_MUTED)
+      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+      .borderRadius(Lacquer.RADIUS_BADGE)
+      .border({ width: 1, color: Lacquer.HAIRLINE })
+      .margin({ left: 12 })
+      .onClick(() => {
+        Theme.toggle();
+        this.isDark = Theme.isDark();
+      })
+      .gesture(LongPressGesture().onAction(() => {
+        Theme.followSystem();
+        this.isDark = Theme.isDark();
+        this.noticeOk = true;
+        this.notice = '配色已改为跟随系统';
+      }))
   }
 
   @Builder
