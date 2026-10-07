@@ -129,6 +129,14 @@ export class CapsuleBridge {
     this.dispatch(callbackId, this.assets.list(this.appId, payload));
   }
 
+  assetGetMeta(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.assets.getMeta(this.appId, payload));
+  }
+
+  assetReadBytes(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.assets.readBytes(this.appId, payload));
+  }
+
   assetDelete(payload: string, callbackId: string): void {
     this.dispatch(callbackId, this.assets.remove(this.appId, payload));
   }
@@ -238,8 +246,12 @@ export class CapsuleBridge {
 
   // ---------- meta ----------
 
-  metaGet(payload: string, callbackId: string): void {
-    this.dispatch(callbackId, this.meta.get(this.appId, payload));
+  metaGetAll(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.meta.getAll(this.appId));
+  }
+
+  metaInjectUi(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.meta.injectUi(this.appId, payload));
   }
 
   metaSet(payload: string, callbackId: string): void {
@@ -252,7 +264,7 @@ export class CapsuleBridge {
 
   // ---------- 诊断 ----------
 
-  /** 基础信息，垫片用它填 window.capsule.info。是同步的，不需要回调。 */
+  /** 基础信息，垫片用它填 `window.capsule.native.getInfo()`。同步的，不需要回调。 */
   infoSync(): string {
     return ok(JSON.stringify({ appId: this.appId, apiVersion: 1 }));
   }
@@ -362,8 +374,9 @@ export class CapsuleBridge {
 export const BRIDGE_SYNC_METHODS: string[] = [
   'collectionInsert', 'collectionFind', 'collectionFindOne',
   'collectionUpdate', 'collectionDelete', 'collectionCount',
-  'assetAdd', 'assetList', 'assetDelete', 'assetDeleteAll',
-  'metaGet', 'metaSet', 'metaRemove',
+  'assetAdd', 'assetList', 'assetGetMeta', 'assetReadBytes',
+  'assetDelete', 'assetDeleteAll',
+  'metaGetAll', 'metaSet', 'metaRemove', 'metaInjectUi',
   'lsSet', 'lsRemove', 'lsClear',
   'fileSave',
   'infoSync', 'diagnostics',

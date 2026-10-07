@@ -7,6 +7,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { CapsuleBridge, BRIDGE_ASYNC_METHODS, BRIDGE_SYNC_METHODS } from '../bridge/CapsuleBridge';
 import { LianHost } from '../services/LianHost';
 import { DownloadHandler } from '../services/DownloadHandler';
+import { Csp } from '../web/Csp';
 import { appEntryUrl } from '../web/LianScheme';
 import { mimeOf, RouteKind, RouteResult, routeLianUrl, isEntryDocument } from '../web/SchemeRouter';
 import { injectShim } from '../web/ShimInjector';
@@ -370,6 +371,27 @@ struct AppRunner {
       const lsSeed: string = LianHost.get().localStorage().dumpSync(this.appId);
       resp.setResponseEncoding('utf-8');
       resp.setResponseData(injectShim(html, lsSeed));
+
+      /*
+       * CSP 只加在**入口文档**上。
+       *
+       * 文档的 CSP 约束它发起的全部子资源请求，所以 JS/CSS/图片不必各自
+       * 再带一份；反过来，只给某个 JS 文件加 CSP 是没用的 —— 策略是跟着
+       * 文档走的。
+       *
+       * **权限在这里真正落地**：`network` 没给 → `connect-src 'none'` →
+       * 应用在浏览器层面发不出请求。授权界面上那个开关之所以不是装饰，
+       * 就是因为关掉它真的会断网。
+       *
+       * 必须同步取权限：这个回调要同步返回响应，异步拿到值时响应早发出去了。
+       */
+      const granted: Set<string> =
+        LianHost.get().permissions().grantedSync(this.appId);
+      const headers: Header[] = [{
+        headerKey: 'Content-Security-Policy',
+        headerValue: Csp.build(granted)
+      }];
+      resp.setResponseHeader(headers);
     } else if (isTextMime(mime)) {
       resp.setResponseEncoding('utf-8');
       resp.setResponseData(fs.readTextSync(path));

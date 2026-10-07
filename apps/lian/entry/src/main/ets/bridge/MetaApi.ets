@@ -1,6 +1,33 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { errMessage, fail, ok, optString, parseEnvelope, reqString } from './Payload';
+import { AppRegistry } from '../services/AppRegistry';
+import { Permissions, isAvailable } from '../services/Permissions';
+
+const TAG: string = 'MetaApi';
+
+/**
+ * 原子写一个文本文件（临时文件 + fsync + rename）。
+ *
+ * 和 `BentoUpdater.writeText` 同一个理由：直接 TRUNC 写原文件的话，写到一半
+ * 进程被杀或磁盘满，**应用的界面就变成半截**。`injectUi` 写入的正是应用
+ * 的入口 HTML，截断之后它连打开都打不开了。
+ *
+ * `fsync` 不能省 —— rename 只保证目录项切换原子，不保证数据落盘。
+ */
+function writeAtomic(path: string, text: string): void {
+  const tmp: string = `${path}.tmp`;
+  const f = fs.openSync(tmp, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+  try {
+    fs.writeSync(f.fd, text);
+    fs.fsyncSync(f.fd);
+  } finally {
+    fs.closeSync(f);
+  }
+  fs.renameSync(tmp, path);
+}
 
 /**
  * 应用的键值对存储（界面偏好、schema 版本这类零散状态）。
@@ -13,10 +40,14 @@ import { errMessage, fail, ok, optString, parseEnvelope, reqString } from './Pay
  */
 export class MetaApi {
   private context: common.Context;
+  private registry: AppRegistry;
+  private perms: Permissions;
   private cache: Map<string, preferences.Preferences> = new Map<string, preferences.Preferences>();
 
-  constructor(context: common.Context) {
+  constructor(context: common.Context, registry: AppRegistry, perms: Permissions) {
     this.context = context;
+    this.registry = registry;
+    this.perms = perms;
   }
 
   private async storeOf(appId: string): Promise<preferences.Preferences> {
@@ -30,18 +61,30 @@ export class MetaApi {
     return store;
   }
 
-  /** 读一个键。payload: `{ key }`，不存在返回 null。 */
-  async get(appId: string, payloadJson: string): Promise<string> {
+  /**
+   * 读出**全部**键值，返回一个对象。
+   *
+   * 这一条是照真 API 改的：`capsule.meta.get()` **不收参数**，一次给整个
+   * 对象。原来那个要求必传 key 的版本会让按真 API 写的应用直接报错，
+   * 而报错信息指向"参数不对"，看不出是签名本身不一样。
+   *
+   * 需要单个键的旧写法（`meta.get('schemaVersion')`）在垫片层已经改成
+   * 取整个对象再读字段 —— 应用侧不用改。
+   */
+  async getAll(appId: string): Promise<string> {
     try {
-      const p: Record<string, Object> = parseEnvelope(payloadJson);
-      const key: string = reqString(p, 'key');
       const store: preferences.Preferences = await this.storeOf(appId);
-      const exists: boolean = await store.has(key);
-      if (!exists) {
-        return ok('null');
+      // getAll 声明返回 Object（SDK 里就是这么写的），实际是一个键值映射。
+      // 不强转的话 ArkTS 不会让我们索引它。
+      const all: Record<string, preferences.ValueType> =
+        await store.getAll() as Record<string, preferences.ValueType>;
+      const out: Record<string, string> = {};
+      const keys: string[] = Object.keys(all);
+      for (let i = 0; i < keys.length; i++) {
+        const v: preferences.ValueType = all[keys[i]];
+        out[keys[i]] = typeof v === 'string' ? v as string : String(v);
       }
-      const v: preferences.ValueType = await store.get(key, '');
-      return ok(JSON.stringify(typeof v === 'string' ? v : String(v)));
+      return ok(JSON.stringify(out));
     } catch (err) {
       return fail('meta.get', errMessage(err));
     }
@@ -60,6 +103,75 @@ export class MetaApi {
       return ok('true');
     } catch (err) {
       return fail('meta.set', errMessage(err));
+    }
+  }
+
+  /**
+   * 应用把自己的界面交给宿主，同时声明它需要哪些权限。
+   * payload: `{ html, permissions: string[] }`
+   *
+   * ## 界面写入后**下次打开生效**
+   *
+   * 不立刻替换当前页面：调用它的应用正在运行，当场换掉 DOM 会让它手里的
+   * 元素引用全部失效 —— 那是一种"函数返回成功、应用接着就崩"的失败。
+   *
+   * ## 权限只增不改
+   *
+   * 走 `Permissions.declare()`，它对已存在的行不动作。应用**不能**通过
+   * 反复调用把自己"授权"，也不能把用户拒绝过的权限撤回重问 ——
+   * 那两件事都只能由用户做。
+   *
+   * ## 返回值
+   *
+   * `{ newPermissions, unavailable }`：
+   *   · `newPermissions` —— 这次新声明、需要问用户的
+   *   · `unavailable` —— 应用要了但**容器根本给不了**的
+   *
+   * 分开返回是因为应用该做的反应不一样：前者是"等用户点"，后者是
+   * "现在就该走降级路径，别等了"。
+   */
+  async injectUi(appId: string, payloadJson: string): Promise<string> {
+    try {
+      const p: Record<string, Object> = parseEnvelope(payloadJson);
+      const html: string = reqString(p, 'html');
+      if (html.length === 0) {
+        return fail('meta.injectUi', '界面内容是空的');
+      }
+
+      // ---- 1. 写界面 ----
+      const path: string = `${this.registry.appDirOf(appId)}/index.html`;
+      writeAtomic(path, html);
+
+      // ---- 2. 记权限（只增不改）----
+      const raw: Object = p['permissions'];
+      const ids: string[] = [];
+      if (Array.isArray(raw)) {
+        const arr: Object[] = raw as Object[];
+        for (let i = 0; i < arr.length; i++) {
+          if (typeof arr[i] === 'string') {
+            ids.push(arr[i] as string);
+          }
+        }
+      }
+      const added: string[] = await this.perms.declare(appId, ids, '');
+
+      // ---- 3. 挑出容器给不了的 ----
+      const unavailable: string[] = [];
+      for (let i = 0; i < ids.length; i++) {
+        if (!isAvailable(ids[i])) {
+          unavailable.push(ids[i]);
+        }
+      }
+
+      hilog.info(0x0000, TAG,
+        'injectUi %{public}s: 新权限 %{public}d 项，容器给不了 %{public}d 项',
+        appId, added.length, unavailable.length);
+      return ok(JSON.stringify({
+        newPermissions: added,
+        unavailable: unavailable
+      }));
+    } catch (err) {
+      return fail('meta.injectUi', errMessage(err));
     }
   }
 

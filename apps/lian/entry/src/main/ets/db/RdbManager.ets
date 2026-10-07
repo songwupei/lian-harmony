@@ -118,7 +118,30 @@ export const SCHEMA_SQL: string[] = [
   `created_at TEXT NOT NULL, ` +
   `PRIMARY KEY (app_id, _id))`,
 
-  `CREATE INDEX IF NOT EXISTS idx_asset_belongs ON ${ASSETS_TABLE} (app_id, belongs_to)`
+  `CREATE INDEX IF NOT EXISTS idx_asset_belongs ON ${ASSETS_TABLE} (app_id, belongs_to)`,
+
+  /*
+   * 应用声明的权限。
+   *
+   * ## 这张表不是"记录"，是**执行依据**
+   *
+   * `.capsule` 文件里本来就有一张 `app_permissions(permission, reason)`，
+   * 那是**应用声明**它要什么。容器这边要存的是**宿主打算给它什么** ——
+   * 两者可能不同（用户拒绝过、或者容器根本提供不了这项能力）。
+   *
+   * 存下来之后真正起作用的地方是 **CSP**：`network` 没给，页面响应里就
+   * 没有 `connect-src`，应用在浏览器层面发不出网络请求。不是"约定你别联网"。
+   *
+   * `granted` 和 `asked_at` 分开是因为"声明了但还没问过用户"和
+   * "问过、用户拒绝了"是两种不同状态，界面上要区别对待。
+   */
+  `CREATE TABLE IF NOT EXISTS lian_permissions (` +
+  `app_id TEXT NOT NULL, ` +
+  `permission TEXT NOT NULL, ` +
+  `reason TEXT NOT NULL DEFAULT '', ` +
+  `granted INTEGER NOT NULL DEFAULT 0, ` +
+  `asked_at TEXT, ` +
+  `PRIMARY KEY (app_id, permission))`
 ];
 
 export class RdbManager {

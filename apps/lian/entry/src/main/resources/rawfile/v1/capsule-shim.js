@@ -225,6 +225,16 @@
     })[mime] || 'bin';
   }
 
+  /** base64 → Uint8Array。`readBytes` 用它把桥接传回来的字节解出来。 */
+  function base64ToUint8(b64) {
+    var bin = atob(b64);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) {
+      out[i] = bin.charCodeAt(i);
+    }
+    return out;
+  }
+
   /** File / Blob → assets.add 的入参。 */
   function fileToAssetPayload(file, belongsTo) {
     return readAsBase64(file).then(function (r) {
@@ -338,21 +348,12 @@
   }
 
   window.capsule = {
-    apiVersion: API_VERSION,
-
-    /**
-     * 容器信息。同步方法，不走回调通道 —— 桥接就绪检测用它，
-     * 不该依赖一个可能还没接上的异步通道。
+    /*
+     * `apiVersion` 不在这里定义 —— 见对象构建完之后的 defineProperty。
+     * 写在这儿的话它是个可写属性，应用能改，而应用是不可信代码。
      */
-    info: function () {
-      try {
-        return JSON.parse(bridge.infoSync());
-      } catch (e) {
-        return { appId: null, apiVersion: API_VERSION };
-      }
-    },
 
-    /** SQLite/JSON1 能力自检。装机后第一件事就该跑它。 */
+    /** SQLite/JSON1 能力自检。容器扩展，真 API 里没有。装机后第一件事就该跑它。 */
     diagnostics: function () { return call('diagnostics', {}); },
 
     collection: collectionWithAlias,
@@ -384,13 +385,80 @@
        */
       getUrl: function (assetId) {
         return 'lian://asset/' + assetId;
+      },
+
+      /** 资产的元数据（不含二进制）。不存在时返回 null。 */
+      getMeta: function (id) {
+        return call('assetGetMeta', { id: id });
+      },
+
+      /**
+       * 读出资产的字节，返回 Uint8Array；不存在时返回 null。
+       *
+       * 桥接只能传字符串，所以容器把它编成 base64、这里解回来。**调用方
+       * 拿到的是字节，不该知道中间过了一趟 base64** —— 那是传输限制，
+       * 不是这个 API 的语义。
+       *
+       * 大文件优先用 `getUrl()`：那条走的是 lian:// 的资源请求，
+       * 不经过桥接字符串，也不用在内存里多存一份 base64。
+       */
+      readBytes: function (id) {
+        return call('assetReadBytes', { id: id }).then(function (r) {
+          if (!r || r.dataBase64 == null) {
+            return null;
+          }
+          return base64ToUint8(r.dataBase64);
+        });
       }
     },
 
     meta: {
-      get: function (key) { return call('metaGet', { key: key }); },
+      /**
+       * 读出**全部** meta，返回一个键值对象。
+       *
+       * **不收参数**。这一条是照真 API 改的：原实现要求 `get(key)`，
+       * 而真版是 `get()` 一次性给整个对象。应用按真 API 写 `meta.get()`
+       * 时，旧实现会因为缺 key 报错，而报错信息指向的是"参数不对"，
+       * 看不出是**签名本身不一样** —— 是那种要读契约才能发现的偏差。
+       *
+       * 需要单个键就自己取：`(await capsule.meta.get()).schemaVersion`。
+       */
+      get: function () { return call('metaGetAll', {}); },
+
       set: function (key, value) { return call('metaSet', { key: key, value: value }); },
-      remove: function (key) { return call('metaRemove', { key: key }); }
+
+      /** 删一个键。容器扩展，真 API 里没有，保留因为无害且有用。 */
+      remove: function (key) { return call('metaRemove', { key: key }); },
+
+      /**
+       * 应用把自己的界面交给宿主，同时声明它需要哪些权限。
+       *
+       *     await capsule.meta.injectUi(html, ['network', 'ai'])
+       *
+       * ## 为什么需要它
+       *
+       * `.capsule` 是自包含文档，应用可能在运行时**生成**自己的界面
+       * （换主题、按数据长出新面板）。没有这个入口，它只能改自己的 DOM，
+       * 而下次打开就没了。
+       *
+       * ## 权限不是"记一笔"
+       *
+       * 声明写进 `app_permissions`，**由宿主用它决定页面的 CSP**：
+       * 没声明 `network` 就没有 `connect-src`，应用连不上网 ——
+       * 不是"约定你别联网"，是浏览器层面发不出去。
+       *
+       * **写入后下次打开生效**，不立刻替换当前界面：调用它的应用正在运行，
+       * 当场换掉 DOM 会让它手里的元素引用全部失效。
+       */
+      injectUi: function (html, permissions) {
+        if (typeof html !== 'string' || html.length === 0) {
+          return Promise.reject(new Error('meta.injectUi 需要一段 HTML'));
+        }
+        return call('metaInjectUi', {
+          html: html,
+          permissions: permissions || []
+        });
+      }
     },
 
     /**
@@ -419,21 +487,91 @@
       }
     },
 
-    // 尚未实现的模块。做成函数而不是 undefined，应用的报错信息会清楚得多。
-    sync: {
-      isConfigured: function () { return call('syncIsConfigured', {}); },
-      export: function () { return call('syncExport', {}); },
-      listRemote: function () { return call('syncList', {}); },
-      import: function () { return call('syncImport', {}); }
+    /** 宿主自身的信息。真 API 里这一条在 `native` 下，不在顶层。 */
+    native: {
+      /**
+       * 容器信息。**同步方法，不走回调通道** —— 桥接就绪检测用它，
+       * 不该依赖一个可能还没接上的异步通道。
+       */
+      getInfo: function () {
+        try {
+          return JSON.parse(bridge.infoSync());
+        } catch (e) {
+          return { appId: null, apiVersion: API_VERSION };
+        }
+      }
     },
 
-    peer: {
-      send: function () { return call('peerSend', {}); },
-      on: function () {
-        throw new Error('peer.on 尚未实现（当前版本只提供 collection / assets / meta）');
+    /*
+     * `sync` 和 `peer` 从这一版删掉了。
+     *
+     * 原来挂了两个空壳（调用即抛"尚未实现"），想的是"报错信息比 undefined
+     * 清楚"。但拆开真版 `__capsuleBridge` 之后确认：**真 API 里根本没有这两个
+     * 模块**，而且不是"还没做"—— 是设计上就不该有。
+     *
+     * 同步是**宿主级**的事：奁决定什么时候把数据推到坚果云、推哪些、怎么
+     * 解冲突。应用侧不该知道也不该驱动它。挂一个 `capsule.sync.export()`
+     * 出来，等于告诉应用作者"你可以自己发起同步"—— 那是错的方向。
+     *
+     * peer（设备间直连）同理，而且它需要的信任模型比现在强得多。
+     * 真要做也是宿主级能力，不是应用 API。
+     */
+    ai: {
+      /**
+       * 让宿主跑一段文本生成。
+       *
+       *     const r = await capsule.ai.generateText({
+       *       messages: [{ role: 'system', content: '…' },
+       *                  { role: 'user',   content: '…' }],
+       *       onToken: (t) => { out.textContent += t; }
+       *     });
+       *     // r.text —— 完整文本
+       *
+       * ## 当前一律拒绝，而且是**故意的**
+       *
+       * HarmonyOS 没有给三方应用提供文本生成能力。`@hms.ai.*` 里有的
+       * 全部是：OCR、人脸、卡证识别、文档扫描、语音识别、TTS、朗读、图像
+       * 分析、物体检测、NLP（只给分词和实体识别）—— **就是没有生成**。
+       *
+       * 桌面版 Capsule 能提供是因为它自带后端，容器这边拿不到等价能力。
+       *
+       * 所以这里抛一个**明确的、可 catch 的**错误，而不是不实现：
+       *
+       *   · 应用拿到的是 Error，能进自己的降级分支，其余功能全部正常
+       *   · 不实现的话应用拿到的是 `undefined is not a function`，
+       *     那会让它整个 AI 面板崩掉，而不是优雅降级
+       *
+       * 真要接模型（宿主代接云端）时，只需要把这个函数体换掉，
+       * 上层的契约不用动。
+       */
+      generateText: function (options) {
+        var hasOnToken = typeof (options && options.onToken) === 'function';
+        // 有 onToken 说明调用方按流式写好了 —— 错误信息里点一句，
+        // 免得作者以为是自己的流式用法有问题
+        return Promise.reject(new Error(
+          'capsule.ai.generateText 在当前容器上不可用：' +
+          'HarmonyOS 不向三方应用提供文本生成能力。' +
+          (hasOnToken ? '（与 onToken 无关，任何形式都会失败）' : '') +
+          '请让应用在拿不到 AI 时走降级路径。'
+        ));
       }
     }
   };
+
+  /*
+   * apiVersion **只读**。
+   *
+   * 真版用 defineProperty 锁死（注释写着 "so untrusted document code can't
+   * spoof the version other code branches on"）。应用是**不可信代码** ——
+   * 它可能为了骗过宿主的版本分支而改写这个值。普通属性就能改，
+   * 差别不是风格问题。
+   */
+  Object.defineProperty(window.capsule, 'apiVersion', {
+    value: API_VERSION,
+    enumerable: true,
+    writable: false,
+    configurable: false
+  });
 
   /**
    * 把 window.localStorage 换成走容器的实现 —— 让**老一代应用**零改动就能持久化。

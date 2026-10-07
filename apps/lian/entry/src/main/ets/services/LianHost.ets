@@ -15,6 +15,7 @@ import { FileOpener } from './FileOpener';
 import { BentoUpdater } from './BentoUpdater';
 import { FileExporter } from './FileExporter';
 import { CapsuleExporter } from './CapsuleExporter';
+import { Permissions } from './Permissions';
 
 /**
  * 容器进程级的共享状态。
@@ -34,6 +35,8 @@ export class LianHost {
   private appRegistry: AppRegistry | null = null;
   private assets: AssetApi | null = null;
   private meta: MetaApi | null = null;
+  /** 权限。字段名和 getter 拉开距离（权限是 permissions()）。 */
+  private perms: Permissions | null = null;
   private collections: CollectionApi | null = null;
   private localStore: LocalStorageApi | null = null;
   private importer: CapsuleImporter | null = null;
@@ -64,9 +67,12 @@ export class LianHost {
     this.writeBatcher = new WriteBatcher(this.rdb.require());
     this.collections = new CollectionApi(this.rdb, this.writeBatcher);
     this.assets = new AssetApi(this.rdb, context.filesDir);
-    this.meta = new MetaApi(context);
+    this.perms = new Permissions(this.rdb);
     this.localStore = new LocalStorageApi(this.rdb, this.writeBatcher);
     this.appRegistry = new AppRegistry(context);
+    // MetaApi 要 registry —— 它承载的 meta.injectUi 会把界面写回应用目录，
+    // 所以必须在 appRegistry 之后构造
+    this.meta = new MetaApi(context, this.appRegistry, this.perms);
     this.importer = new CapsuleImporter(context, this.appRegistry, this.localStore);
     this.bento = new BentoImporter(context, this.appRegistry);
     this.opener = new FileOpener(context, this.importer, this.bento);
@@ -167,6 +173,14 @@ export class LianHost {
       throw new Error('LianHost 尚未初始化');
     }
     return this.exporter;
+  }
+
+  /** 应用的权限状态。授权界面和 CSP 生成都用它。 */
+  permissions(): Permissions {
+    if (this.perms === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.perms;
   }
 
   /** 把一个应用连同数据打包成 `.capsule`。 */

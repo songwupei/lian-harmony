@@ -6,6 +6,7 @@ import { ASSETS_TABLE, RdbManager } from '../db/RdbManager';
 import { assetUrl } from '../web/LianScheme';
 import { errMessage, fail, ok, optString, parseEnvelope, reqString } from './Payload';
 import { newAssetId, nowIso } from './IdGen';
+import { readAllBytes } from '../services/FileAccess';
 
 const TAG: string = 'AssetApi';
 
@@ -131,6 +132,63 @@ export class AssetApi {
       return ok(`[${items.join(',')}]`);
     } catch (err) {
       return fail('assets.list', errMessage(err));
+    }
+  }
+
+  /**
+   * 单个资产的元数据。payload: `{ id }`，不存在返回 null。
+   *
+   * 字段和 `list()` 里的一项保持一致 —— 同一个东西在两处有不同形状，
+   * 调用方就得记两套。
+   */
+  async getMeta(appId: string, payloadJson: string): Promise<string> {
+    try {
+      const p: Record<string, Object> = parseEnvelope(payloadJson);
+      const id: string = reqString(p, 'id');
+      const rs: relationalStore.ResultSet = await this.db.require().querySql(
+        `SELECT _id, belongs_to, mime, bytes FROM ${ASSETS_TABLE} ` +
+        `WHERE app_id = ? AND _id = ?`, [appId, id]);
+      try {
+        if (!rs.goToNextRow()) {
+          return ok('null');
+        }
+        const mime: string = rs.getString(rs.getColumnIndex('mime'));
+        const bytes: number = rs.getLong(rs.getColumnIndex('bytes'));
+        const bt: string = rs.getString(rs.getColumnIndex('belongs_to'));
+        return ok(`{"id":${JSON.stringify(id)},"url":${JSON.stringify(assetUrl(id))},` +
+          `"belongsTo":${JSON.stringify(bt)},"mime":${JSON.stringify(mime)},` +
+          `"bytes":${bytes}}`);
+      } finally {
+        rs.close();
+      }
+    } catch (err) {
+      return fail('assets.getMeta', errMessage(err));
+    }
+  }
+
+  /**
+   * 读出资产的字节。payload: `{ id }`，返回 `{dataBase64}` 或 null。
+   *
+   * 走 base64 是因为桥接只能传字符串 —— 和 `add` 那边是同一个限制，
+   * 只是方向相反。垫片负责解码，应用拿到的是 Uint8Array。
+   *
+   * **大文件优先用 `getUrl()`**：那条走 `lian://` 资源请求，字节直接流到
+   * `<img>`/`<video>`，不经过桥接、也不在两边各存一份 base64。
+   */
+  async readBytes(appId: string, payloadJson: string): Promise<string> {
+    try {
+      const p: Record<string, Object> = parseEnvelope(payloadJson);
+      const id: string = reqString(p, 'id');
+      const path: string = `${this.dirOf(appId)}/${id}`;
+      if (!fs.accessSync(path)) {
+        return ok('null');
+      }
+      const bytes: ArrayBuffer = readAllBytes(path);
+      const b64: string = new util.Base64Helper()
+        .encodeToStringSync(new Uint8Array(bytes));
+      return ok(JSON.stringify({ dataBase64: b64 }));
+    } catch (err) {
+      return fail('assets.readBytes', errMessage(err));
     }
   }
 
