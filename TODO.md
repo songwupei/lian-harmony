@@ -1,9 +1,51 @@
 # TODO
 
-**更新时间**：2026-10-06 20:50
-**状态**：bento 运行时更新 ✅、导出 ✅、分享给奁 ✅（待你实测分享面板）。
+**更新时间**：2026-10-07 16:15
+**状态**：**上架材料齐了，可以提审。** 见下面第〇节。
 
 恢复步骤见 `HANDOFF.md` 第一节。
+
+---
+
+## 〇、上架就绪（2026-10-07）
+
+`~/harmony/bin/store-check.sh lian` → **没有硬伤**。
+
+| 项 | 状态 |
+|---|---|
+| 提审整包 | `~/harmony/apps/lian/releases/0.1.15/奁-0.1.15.app`（213KB，发布签名 + 验签通过） |
+| 图标 | 216 / 512 / 1024（`tools/make-icons.mjs` 重新渲染） |
+| 截图 | 6 张 1080×1920 |
+| 隐私政策 | https://songwupei.codeberg.page/lian-harmony/privacy/ |
+| 应用描述 | `~/harmony/apps/lian/store/listing.md` |
+| 源码 | https://codeberg.org/songwupei/lian-harmony （MIT） |
+
+### 这一节里最该记住的一件事：发布签名**不需要重新申请证书**
+
+之前记的是「缺 `lianRelease.p12`，AGC 只在创建证书时让下载一次，必须新建一张
+发布证书」。**这个结论是错的。**
+
+AGC 签发证书用的是**我们提交的 CSR 里的公钥**，私钥从头到尾只存在本地那一份
+`lian-debug.p12` 里，AGC 那边没有也不需要。「只能下载一次」针对的是 AGC 代为
+生成密钥对的情形 —— 我们不是那种。
+
+证据：`lian-release.cer` 的叶子证书和 `lian-debug.p12` 里的证书，
+公钥 sha256 前 8 字节都是 `e99d3b81829b9098`。habit 和 zimiao 用的也是这个办法。
+
+所以 `tools/build-and-sign.sh --release` 现在直接用 debug 私钥库配发布证书，
+并自动验签、自动打 `.app` 整包。**这个误判如果没被推翻，会白白多花一轮证书申请。**
+
+### 顺带修掉的两个工程债
+
+- **`BuildProfile.ets` 不再跟踪** —— hvigor 生成的，代码里没人 import 它，
+  但每次 `--release` 编译都会把它从 debug 改成 release，工作区永远是脏的。
+  `BUILD.json` 里那句「打包时工作区有未提交改动」因此一直是噪音。
+- **`design-system.css` 移出版本库**（含历史）—— 它是桌面版 Capsule 的资源，
+  不是本项目的代码。改成 `tools/fetch-design-system.mjs` 从本地安装包提取。
+  历史也重写了：整个对象库里它出现 0 次。备份在
+  `~/NutstoreFiles/2-Code/.lian-app-backup-20261007-1552`。
+
+
 
 导出的三条路径现在都工作了：
 
@@ -447,15 +489,27 @@ node tools/pack-capsule.mjs <skill目录>... -o <输出目录>
 
 ### 工程债
 
-- **`design-system.css` 的来源要单独考虑** —— 它是从桌面版 Capsule 的
-  `.deb` 里提取的（`usr/bin/capsule-app` 内嵌），**不是自己写的**。
-  本地自己用没问题：应用按这套设计系统写 CSS，宿主提供同一份才能正确渲染。
-  但**要分发奁的话这是别人产品的一部分**，不是公开规范 —— 要么取得许可，
-  要么把尺度 token 按自己的数值重做一套（但那会让应用渲染得和网页版不一样，
-  等于回到 v0.1.8 之前的状态）。
+- ~~**`design-system.css` 的来源要单独考虑**~~ —— **已处理（2026-10-07）**。
+  它是从桌面版 Capsule 的 `.deb` 里提取的，不是本项目的代码，现在不进版本库
+  （**含历史**），改由 `tools/fetch-design-system.mjs` 从使用者本地的安装包提取。
+  这样做的前提是：应用和宿主共用同一份设计 token 是**运行时**需求，不是编译
+  需求 —— 缺了它工程照样编译，只是导入的应用会整片样式失效。
 
-- **`rawfile/samples/` 让 HAP 涨 1.5MB**（bento 文档占 1MB），发布前移除
-- **`DavProbe` 页面**是临时的 —— 收进设置，或保留但去掉「长按打开文件」这个隐藏手势
+- **`rawfile/samples/` 的体积** —— 2026-10-07 实测 **160KB**，不是原来记的
+  1.5MB（那个数字大概是量了解压后的 bento 文档）。HAP 总共 556KB，所以它占
+  约 29%。
+  **不再是"发布前移除"的硬要求** —— 前提变了，结论也要跟着变：它带来的是
+  "第一次打开就有 4 个应用可以点"的开箱体验，对一个**价值不容易一眼看懂**的
+  应用来说这份体验是有用的。代码里也早就按"没有 samples/ 目录"写了
+  （`CapsuleImporter` / `BentoImporter` 都把它当可选项）。
+  要减体积随时可以删，但不是必须删。
+
+- ~~**`DavProbe` 页面**是临时的~~ —— **已在 v0.1.13 的「上架清理」里处理**。
+  首页那个隐藏手势已移除，页面**不注册进 `main_pages.json`**，所以既打不开也
+  编不进包（`entry` 的 `main_pages.json` 只有 Index / AppRunner /
+  AppPermissions / Settings 四个）。文件本身留着，同步功能落地时还有用。
+  **我一度以为它还在发布版里，是错的** —— 判断依据应当是 `main_pages.json`
+  这个注册表，不是文件在不在。
 - **权限模型** —— `.capsule` 里有 `app_permissions(permission, reason)` 表，
   文档里没有对应设计
 
