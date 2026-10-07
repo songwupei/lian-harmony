@@ -48,32 +48,76 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CHECK = process.argv.includes('--check');
 const APPLY = process.argv.includes('--apply');
 
-// ── 设计参数。就是当初那版图标的配方，改这里等于改图标。──
+// ── 设计参数。改这里等于改图标。──
+//
+// ## 这一版（v2「一线盖缝」）为什么是这个样子
+//
+// 2026-10-07 换的。原来是「字居中 + 内嵌细边」，干净但没有意境。
+// 试过三版：
+//
+//   v1 盒中字   盖 + 盒身 + 缝光，三样都在说「盒子」
+//   v2 一线盖缝 只有一道盖缝光，字最大
+//   v3 盒中字+外框  再加一圈外框
+//
+// **选 v2 是因为小尺寸下的可读性。** v1/v3 的盒身线在 48px 时变成字周围
+// 的一圈噪点，字被迫缩小；v2 没有盒身线，字能占满，而"字在盖下"这层意思
+// 靠**光和字的位置**就说清了 —— 意境不必多画一个盒子。
+//
+// 「奁」是个大多数人第一次见的字，图标的第一个任务是**让人认得出它**，
+// 第二个才是好看。这个次序不能反。
 const BG = '#1c1917';                    // 漆底
 const GOLD = '#f0b429';                  // 描金
-const FRAME = 'rgba(240,180,41,.45)';    // 内嵌那道细边
+const FRAME = 'rgba(240,180,41,.36)';    // 内嵌那道细边（比上一版淡一点，别和盖缝抢）
 const GLYPH = '奁';
-const BASE = 200;                        // 设计基准画布
+const BASE = 220;                        // 设计基准画布
 const SIZES = [216, 512, 1024];
 
 function htmlFor(size) {
   const s = size / BASE;
-  const inset = 8 * s;
-  const border = Math.max(1, Math.round(s)); // 一像素线在 216 下也要看得见
-  const fontSize = 114 * s;
+  // 一像素的线在小尺寸下会糊，给一个可见的下限
+  const px = (v) => Math.max(1, Math.round(v * s));
+  const inset = 9 * s;
+  const border = px(1);
+  const lidH = px(2.6);                  // 盖缝那道线
+  const fontSize = 118 * s;              // 字占比：118/220 ≈ 54%（旧版是 57%，不能为了氛围把字缩小太多）
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
   * { margin:0; padding:0; }
   html, body { width:${size}px; height:${size}px; }
   body {
-    background:${BG};
+    /* 深漆底：右上偏亮一点点，像有光从那边过来，不是一块死色 */
+    background:radial-gradient(circle at 50% 40%, #2b2219 0%, #14100c 78%);
     display:flex; align-items:center; justify-content:center;
     position:relative; overflow:hidden;
     font-family:"Noto Sans CJK SC","Source Han Sans SC","Noto Sans SC",sans-serif;
   }
+  /* 盖缝：两端渐隐的金线，不是一根硬杠 */
+  .lid {
+    position:absolute; top:12%; left:13%; right:13%; height:${lidH}px;
+    background:linear-gradient(90deg, rgba(240,180,41,0), rgba(255,220,140,.95), rgba(240,180,41,0));
+  }
+  /* 缝里透出来的光。盖在字上方，位置本身就在说"字在盖下" */
+  .glow {
+    position:absolute; top:14%; left:18%; right:18%; height:14%;
+    background:radial-gradient(ellipse at 50% 0%, rgba(255,214,120,.42), rgba(255,214,120,0) 72%);
+    filter:blur(${Math.max(1, 4 * s)}px);
+  }
   .frame { position:absolute; inset:${inset}px; border-radius:18%; border:${border}px solid ${FRAME}; }
-  .ch { font-size:${fontSize}px; line-height:1; color:${GOLD}; font-weight:500; }
-</style></head><body><div class="frame"></div><span class="ch">${GLYPH}</span></body></html>`;
+  /* 字**不是居中**的，是"坐在盖下面"：上边留出缝的位置，所以用绝对定位从
+     33% 起排。用 flex 居中再拿 margin 调是不行的 —— 百分比 margin 参照的是
+     包含块的**宽度**，在这里碰巧是正方形才没出错，换个比例就错位。 */
+  .ch {
+    position:absolute; top:29%; left:0; right:0; text-align:center;
+    font-size:${fontSize}px; line-height:1; color:${GOLD}; font-weight:500;
+    text-shadow:0 0 ${Math.round(20 * s)}px rgba(240,180,41,.26);
+  }
+</style></head>
+<body>
+  <div class="frame"></div>
+  <div class="lid"></div>
+  <div class="glow"></div>
+  <span class="ch">${GLYPH}</span>
+</body></html>`;
 }
 
 function chromiumBin() {
