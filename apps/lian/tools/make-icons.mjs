@@ -144,6 +144,34 @@ function render(size, outPath) {
     `file://${tmpHtml}`,
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   if (!existsSync(outPath)) throw new Error(`没截出图：${outPath}`);
+  shrink(outPath);
+}
+
+/**
+ * 压一下 PNG。
+ *
+ * 这张图标是**渐变 + 辉光**，PNG 最不擅长这种内容：chromium 直接截出来
+ * 512 是 137KB，而它在 HAP 里要放两份（`AppScope` 和 `entry` 各一份），
+ * 一下子把包撑大 250KB —— 比原来那张平面图标大八倍。
+ *
+ * 量化到 256 色降到 33KB（约 1/4），**肉眼看不出区别**（167 个颜色就够
+ * 表达这个渐变，没有色带）。图标是纯不透明的，不需要 alpha 通道。
+ *
+ * 用 ImageMagick；没有就跳过 —— 压不压都能用，不该因为缺个工具就跑不了。
+ */
+function shrink(pngPath) {
+  try {
+    execFileSync('magick', ['convert', pngPath, '-colors', '256', '-strip', pngPath],
+      { stdio: ['ignore', 'ignore', 'pipe'] });
+  } catch (e) {
+    try {
+      // 老版本 ImageMagick 没有 magick 前缀命令
+      execFileSync('convert', [pngPath, '-colors', '256', '-strip', pngPath],
+        { stdio: ['ignore', 'ignore', 'pipe'] });
+    } catch (e2) {
+      // 没有 ImageMagick：留原图，不报错
+    }
+  }
 }
 
 // ── --check：和工程里现有的 512 比，确认配方没被改过 ──
