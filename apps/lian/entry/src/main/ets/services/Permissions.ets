@@ -114,12 +114,29 @@ export class Permissions {
     return added;
   }
 
-  /** 用户做了决定。这是**唯一**能改 `granted` 的入口。 */
+  /**
+   * 用户做了决定。这是**唯一**能改 `granted` 的入口。
+   *
+   * ## 必须是 UPSERT，不能是 UPDATE
+   *
+   * 从没声明过的权限**在表里没有行** —— 而界面上它是显示出来的：应用没调过
+   * `injectUi`，但 `network` 默认放行，`AppPermissions.merge()` 会合成一行
+   * 给它看（界面和 `grantedSync` 的语义必须一致，否则开关的位置就是假的）。
+   *
+   * 这种情况下 `UPDATE` 匹配 0 行、**静默什么都不做**。用户点了开关、
+   * 界面刷新、开关又弹回去 —— 真机上就是这么表现的，而且不看数据库
+   * 完全不知道是哪一层的问题（没有报错、没有日志）。
+   *
+   * 所以走 `ON CONFLICT DO UPDATE`：有行就改，没行就建。
+   */
   async decide(appId: string, permission: string, granted: boolean): Promise<void> {
     await this.db.require().executeSql(
-      `UPDATE ${PERMISSIONS_TABLE} SET granted = ?, asked_at = ? ` +
-      `WHERE app_id = ? AND permission = ?`,
-      [granted ? 1 : 0, nowIso(), appId, permission]);
+      `INSERT INTO ${PERMISSIONS_TABLE} ` +
+      `(app_id, permission, reason, granted, asked_at) VALUES (?, ?, ?, ?, ?) ` +
+      `ON CONFLICT(app_id, permission) DO UPDATE SET ` +
+      `granted = excluded.granted, asked_at = excluded.asked_at`,
+      [appId, permission, describePermission(permission),
+        granted ? 1 : 0, nowIso()]);
   }
 
   /** 全部权限行，按权限名排序。授权界面和"应用信息"用它。 */

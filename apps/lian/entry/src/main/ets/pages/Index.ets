@@ -195,12 +195,16 @@ struct Index {
   private showAppMenu(app: AppManifest): void {
     const buttons: promptAction.Button[] = [
       { text: '取消', color: Lacquer.INK_MUTED },
-      { text: '导出', color: Lacquer.INK }
+      { text: '导出', color: Lacquer.INK },
+      { text: '权限', color: Lacquer.INK }
     ];
     const actions: MenuAction[] = [
       () => {},
       () => {
         this.exportApp(app);
+      },
+      () => {
+        this.openPermissions(app);
       }
     ];
     if (app.format === AppFormat.BENTO) {
@@ -233,6 +237,22 @@ struct Index {
    * 每个操作会**造成什么**必须写清楚：这三个词（导出/更新/移除）都太中性了，
    * 尤其是"移除"—— 说清楚数据会留下，用户才敢点。
    */
+  /**
+   * 打开权限页。
+   *
+   * 权限不是"应用信息"里的一段文字，是**用户能改的东西** —— 容器用 CSP
+   * 真的执行它（关掉 network 就真断网，已真机验证）。所以入口放在长按菜单
+   * 里和应用并列，而不是藏进某个设置页。
+   */
+  private openPermissions(app: AppManifest): void {
+    router.pushUrl({
+      url: 'pages/AppPermissions',
+      params: { appId: app.appId, name: app.name }
+    }).catch((err: BusinessError) => {
+      hilog.error(0x0000, TAG, '打开权限页失败: %{public}s', JSON.stringify(err));
+    });
+  }
+
   private menuHint(app: AppManifest): string {
     if (app.format === AppFormat.BENTO) {
       return '导出会存成一份 .bento.html；更新运行时不会动文档内容。';
