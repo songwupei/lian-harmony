@@ -19,7 +19,17 @@ export enum AppFormat {
   /** 从桌面版 Capsule 的 .capsule 导入 */
   CAPSULE = 'capsule',
   /** 从 Bento 的 .bento.html 导入 */
-  BENTO = 'bento'
+  BENTO = 'bento',
+  /**
+   * 普通单文件 HTML。
+   *
+   * 和上面两种走**完全一样**的渲染路径，区别只在数据：`.capsule` 的存档
+   * 在文件里，`.bento.html` 的内容就是数据，而这种**文件里没有数据的位置** ——
+   * 运行时存储跟着 appId 落在容器这边。换设备只拷文件的话存档不跟着走。
+   *
+   * 界面上的徽章要能说清这件事。
+   */
+  HTML = 'html'
 }
 
 export interface AppManifest {
@@ -42,7 +52,23 @@ export function formatLabel(f: AppFormat): string {
   if (f === AppFormat.BENTO) {
     return 'BENTO';
   }
+  if (f === AppFormat.HTML) {
+    return 'HTML';
+  }
   return '应用';
+}
+
+/**
+ * 徽章下面那句补充说明。
+ *
+ * 三种格式在**渲染上没有任何区别**，差别全在"数据在哪"。用户看到三个不同的
+ * 徽章会想知道区别是什么 —— 与其让他去猜，不如直说。
+ */
+export function formatNote(f: AppFormat): string {
+  if (f === AppFormat.HTML) {
+    return '数据不在文件里';
+  }
+  return '';
 }
 
 /** 把 manifest 里的字符串收敛成枚举，认不出的当 BUILTIN。 */
@@ -52,6 +78,9 @@ export function parseFormat(v: Object): AppFormat {
   }
   if (v === AppFormat.BENTO || v === 'bento') {
     return AppFormat.BENTO;
+  }
+  if (v === AppFormat.HTML || v === 'html') {
+    return AppFormat.HTML;
   }
   return AppFormat.BUILTIN;
 }

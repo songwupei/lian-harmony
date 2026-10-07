@@ -153,6 +153,47 @@ struct Settings {
 
       Scroll() {
         Column() {
+          /*
+           * ── 名字 ──
+           *
+           * 放在最前面，因为它回答的是"这是个什么东西"。后面几节都是
+           * 次要问题（配色、版本）。
+           *
+           * 几乎没人认识「奁」这个字 —— 不说清楚的话，用户在桌面看到的
+           * 是一个念不出来的方块，也不知道它是干什么的。这不是"解释一下
+           * 品牌"的锦上添花，是**应用名的可读性**问题。
+           */
+          this.sectionTitle('这个名字')
+          Column() {
+            Row() {
+              Text('奁')
+                .fontSize(40)
+                .fontColor(Lacquer.ACCENT)
+                .width(64)
+                .textAlign(TextAlign.Center)
+              Column() {
+                Text('lián · 第二声')
+                  .fontSize(Lacquer.SIZE_BODY)
+                  .fontColor(Lacquer.INK)
+                Text('古代的一种漆器盒子')
+                  .fontSize(13)
+                  .fontColor(Lacquer.INK_MUTED)
+                  .margin({ top: 4 })
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+            .margin({ bottom: 12 })
+
+            this.paragraph('盒子本身不重要，装进去的东西才重要。')
+            this.paragraph('这个应用做的也是同一件事：它是一只盒子，装的是应用。' +
+              '你导入的每个 .capsule、.bento.html、.html 都放进这只盒子里，' +
+              '它们的数据也留在盒子里 —— 不会散落到别处。')
+          }
+          .panelStyle()
+
           // ── 外观 ──
           this.sectionTitle('外观')
           Column() {

@@ -167,12 +167,16 @@ struct Index {
   private async importAll(): Promise<ImportOutcome[]> {
     const capsules: ImportOutcome[] = await LianHost.get().capsuleImporter().importPending();
     const bentos: ImportOutcome[] = await LianHost.get().bentoImporter().importPending();
+    const htmls: ImportOutcome[] = await LianHost.get().htmlImporter().importPending();
     const all: ImportOutcome[] = [];
     for (let i = 0; i < capsules.length; i++) {
       all.push(capsules[i]);
     }
     for (let i = 0; i < bentos.length; i++) {
       all.push(bentos[i]);
+    }
+    for (let i = 0; i < htmls.length; i++) {
+      all.push(htmls[i]);
     }
     return all;
   }
@@ -260,6 +264,11 @@ struct Index {
     if (app.format === AppFormat.CAPSULE) {
       return '导出会把界面和存档打包回一个 .capsule。移除会删掉应用，数据留在奁里。';
     }
+    if (app.format === AppFormat.HTML) {
+      // 说清"数据不在文件里"—— 这是用户唯一会踩到的坑：
+      // 把导出的 html 拷到另一台设备，发现存档没了
+      return '导出只存界面，不含存档。移除会删掉应用，数据留在奁里。';
+    }
     return '移除会删掉应用，数据留在奁里。';
   }
 
@@ -293,6 +302,7 @@ struct Index {
       // bento 文档和内置应用本来就是单个 HTML 文件，原样给它 ——
       // 包一层反而会让它没法再被导入回来
       const path: string = `${LianHost.get().registry().appDirOf(app.appId)}/index.html`;
+      // bento 要保持双后缀才能被重新导入；html 和内置应用都是单后缀
       const suffix: string = app.format === AppFormat.BENTO ? '.bento.html' : '.html';
       packed = {
         name: `${app.name}${suffix}`,
@@ -505,13 +515,15 @@ struct Index {
     .onClick(() => {
       this.openFile();
     })
-    // 临时入口：坚果云连通性探针。三个假设验完就删掉这一条 ——
-    // 它是调试用的，不该长期占着一个隐藏手势。
-    .gesture(LongPressGesture().onAction(() => {
-      router.pushUrl({ url: 'pages/DavProbe' }).catch((err: BusinessError) => {
-        hilog.error(0x0000, TAG, '打开探针页失败: %{public}s', JSON.stringify(err));
-      });
-    }))
+    /*
+     * 这里原来挂过一个隐藏手势，长按进「坚果云连通性探针」。
+     *
+     * 上架前拿掉了：一个藏起来的调试入口不该出现在发布版里 —— 用户碰到
+     * 只会困惑，而且它会把账号密码填进一个尚未发布的功能。
+     *
+     * 探针页面（`pages/DavProbe.ets`）**文件还留着**，同步功能真正落地时
+     * 它还有用；现在只是不注册进 `main_pages.json`，所以打不开也编不进包。
+     */
   }
 
   @Builder
@@ -671,13 +683,25 @@ struct Index {
   }
 }
 
-/** 徽章底色：朱红/描金的淡底，同色系，不抢眼但足够区分。 */
+/**
+ * 徽章底色。三种格式 = 三种把材料嵌进漆里的工艺：
+ *
+ *   capsule → 螺钿（贝壳嵌片的暖白）
+ *   bento   → 描金（金色勾线）
+ *   html    → 素髹朱漆（最朴素的一种，不嵌任何东西）
+ *
+ * 这个映射不是随便配的：**html 的"素"正好对应它的性质** —— 文件里
+ * 不带数据，就是一层漆。用户看久了会形成直觉，不需要每次去读说明。
+ */
 function badgeGround(format: AppFormat): Resource {
   if (format === AppFormat.CAPSULE) {
     return Lacquer.BADGE_NEUTRAL;
   }
   if (format === AppFormat.BENTO) {
     return Lacquer.GILT_WASH;
+  }
+  if (format === AppFormat.HTML) {
+    return Lacquer.ACCENT_WASH;
   }
   return Lacquer.GROUND;
 }
@@ -689,6 +713,9 @@ function badgeInk(format: AppFormat): Resource {
   }
   if (format === AppFormat.BENTO) {
     return Lacquer.GILT;
+  }
+  if (format === AppFormat.HTML) {
+    return Lacquer.ACCENT;
   }
   return Lacquer.INK_MUTED;
 }

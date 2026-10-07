@@ -10,6 +10,7 @@ import { MetaApi } from '../bridge/MetaApi';
 import { LocalStorageApi } from '../bridge/LocalStorageApi';
 import { CapsuleImporter } from './CapsuleImporter';
 import { BentoImporter } from './BentoImporter';
+import { HtmlImporter } from './HtmlImporter';
 import { ImportOutcome } from './CapsuleImporter';
 import { FileOpener } from './FileOpener';
 import { BentoUpdater } from './BentoUpdater';
@@ -42,6 +43,7 @@ export class LianHost {
   private importer: CapsuleImporter | null = null;
   /** 名字不能叫 bentoImporter —— 会和同名的方法冲突（ArkTS 不区分字段与方法） */
   private bento: BentoImporter | null = null;
+  private html: HtmlImporter | null = null;
   private opener: FileOpener | null = null;
   private bentoUpdate: BentoUpdater | null = null;
   /** 导出器。字段名去掉 er 后缀，和同名的 getter 拉开距离 —— ArkTS 里
@@ -75,7 +77,8 @@ export class LianHost {
     this.meta = new MetaApi(context, this.appRegistry, this.perms);
     this.importer = new CapsuleImporter(context, this.appRegistry, this.localStore);
     this.bento = new BentoImporter(context, this.appRegistry);
-    this.opener = new FileOpener(context, this.importer, this.bento);
+    this.html = new HtmlImporter(context, this.appRegistry);
+    this.opener = new FileOpener(context, this.importer, this.bento, this.html);
     this.bentoUpdate = new BentoUpdater(this.appRegistry);
     this.exporter = new FileExporter(context);
     this.packager = new CapsuleExporter(context, this.appRegistry, this.rdb);
@@ -144,6 +147,14 @@ export class LianHost {
   }
 
   /** bento 运行时更新器。 */
+  /** 普通单文件 HTML 的导入器。 */
+  htmlImporter(): HtmlImporter {
+    if (this.html === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.html;
+  }
+
   bentoUpdater(): BentoUpdater {
     if (this.bentoUpdate === null) {
       throw new Error('LianHost 尚未初始化');

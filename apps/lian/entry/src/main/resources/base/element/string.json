@@ -14,7 +14,7 @@
     },
     {
       "name": "permission_internet_reason",
-      "value": "用于后续从应用市场拉取索引、以及同步到网盘"
+      "value": "导入的应用可能需要联网；另外「更新 bento 运行时」会下载最新运行时文件"
     }
   ]
 }

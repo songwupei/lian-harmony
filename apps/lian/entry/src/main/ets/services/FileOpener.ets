@@ -7,6 +7,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppFormat } from './AppRegistry';
 import { CapsuleImporter, ImportOutcome } from './CapsuleImporter';
 import { BentoImporter } from './BentoImporter';
+import { HtmlImporter } from './HtmlImporter';
 
 const TAG: string = 'FileOpener';
 
@@ -55,11 +56,14 @@ export class FileOpener {
   private context: common.Context;
   private capsule: CapsuleImporter;
   private bento: BentoImporter;
+  private html: HtmlImporter;
 
-  constructor(context: common.Context, capsule: CapsuleImporter, bento: BentoImporter) {
+  constructor(context: common.Context, capsule: CapsuleImporter,
+    bento: BentoImporter, html: HtmlImporter) {
     this.context = context;
     this.capsule = capsule;
     this.bento = bento;
+    this.html = html;
   }
 
   /**
@@ -116,9 +120,14 @@ export class FileOpener {
         message: `「${name}」不是奁能打开的格式。支持 .capsule 和 .bento.html` };
     }
 
-    const outcome: ImportOutcome = format === AppFormat.CAPSULE
-      ? await this.capsule.importFile(uri)
-      : await this.bento.importFile(uri);
+    let outcome: ImportOutcome;
+    if (format === AppFormat.CAPSULE) {
+      outcome = await this.capsule.importFile(uri);
+    } else if (format === AppFormat.BENTO) {
+      outcome = await this.bento.importFile(uri);
+    } else {
+      outcome = await this.html.importFile(uri);
+    }
     return { ok: outcome.ok, appId: outcome.appId, message: outcome.message };
   }
 
@@ -134,8 +143,17 @@ export class FileOpener {
     if (lower.endsWith('.capsule')) {
       return AppFormat.CAPSULE;
     }
+    // **`.bento.html` 必须排在 `.html` 前面。** 它俩都以 .html 结尾，
+    // 顺序反了的话 bento 文档会被当成普通 HTML 导入 —— 能打开，但用的是
+    // 另一套 manifest 和 appId 规则，之前导入过的文档数据就成了孤儿。
     if (lower.endsWith('.bento.html')) {
       return AppFormat.BENTO;
+    }
+    // 普通 HTML。**不要求它声明 capsule-api-version** —— 一个不知道容器的
+    // 网页在奁里照样能跑（奁就是个浏览器），只是拿不到 window.capsule。
+    // 要求先声明等于要求用户先知道这个约定。
+    if (lower.endsWith('.html') || lower.endsWith('.htm')) {
+      return AppFormat.HTML;
     }
     try {
       const head: string = await this.readHead(uri);
@@ -144,6 +162,12 @@ export class FileOpener {
       }
       if (head.indexOf('application/bento+json') >= 0) {
         return AppFormat.BENTO;
+      }
+      // 改了名的 HTML：看到容器标记就认。这条顺带把"只有内容能证明身份"
+      // 的情况也覆盖了 —— 下载器改名、微信转存都会走到这儿
+      if (head.indexOf('capsule-api-version') >= 0 ||
+        head.indexOf('capsule-theme-color') >= 0 || head.indexOf('<html') >= 0) {
+        return AppFormat.HTML;
       }
     } catch (err) {
       hilog.error(0x0000, TAG, '嗅探失败: %{public}s', JSON.stringify(err));
