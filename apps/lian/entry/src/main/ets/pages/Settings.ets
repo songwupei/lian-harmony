@@ -1,10 +1,11 @@
 import { router } from '@kit.ArkUI';
-import { bundleManager } from '@kit.AbilityKit';
+import { bundleManager, common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Lacquer } from '../components/Tokens';
 import { LianHost } from '../services/LianHost';
 import { Theme, THEME_AUTO, THEME_LIGHT, THEME_DARK } from '../services/Theme';
+import { openUrl, PRIVACY_URL } from '../services/Links';
 import { SUPPORTED_API_VERSION } from '../web/ShimInjector';
 
 const TAG: string = 'Settings';
@@ -232,6 +233,32 @@ struct Settings {
             this.paragraph('每个应用的联网能力可以在「长按应用 → 权限」里单独关掉。' +
               '关掉之后它在系统层面就发不出请求 —— 不是「建议它别连」，' +
               '是浏览器直接拦住。')
+
+            /*
+             * 完整版的入口。这一节是**摘要**；完整版有权限逐条说明、第三方
+             * 组件清单、政策变更条款 —— 那些是应用市场要看的细节，全塞进
+             * 设置页会把这一屏撑成一篇长文。
+             *
+             * 用系统浏览器打开而不是应用内嵌 Web：隐私政策是用户要能自己
+             * 核对的东西，地址栏该看得见，链接该能复制。
+             */
+            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+              .margin({ top: 4, bottom: 4 })
+            Row() {
+              Text('阅读完整版隐私政策')
+                .fontSize(Lacquer.SIZE_BODY)
+                .fontColor(Lacquer.GILT)
+                .layoutWeight(1)
+              Text('›')
+                .fontSize(18)
+                .fontColor(Lacquer.INK_FAINT)
+            }
+            .width('100%')
+            .padding({ top: 12, bottom: 12 })
+            .onClick(() => {
+              openUrl(this.getUIContext().getHostContext() as common.UIAbilityContext,
+                PRIVACY_URL);
+            })
           }
           .panelStyle()
 
