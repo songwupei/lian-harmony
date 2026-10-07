@@ -1,0 +1,225 @@
+import { router } from '@kit.ArkUI';
+import { bundleManager } from '@kit.AbilityKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { Lacquer } from '../components/Tokens';
+import { LianHost } from '../services/LianHost';
+import { Theme, THEME_AUTO, THEME_LIGHT, THEME_DARK } from '../services/Theme';
+import { SUPPORTED_API_VERSION } from '../web/ShimInjector';
+
+const TAG: string = 'Settings';
+
+/**
+ * 设置。
+ *
+ * ## 这一页是**上架必需**的，不是"锦上添花"
+ *
+ * 应用市场审核要求应用内能读到隐私政策。而隐私政策要写得**具体**才有用 ——
+ * "我们重视您的隐私"那种模板话术既不诚实也没有信息量。
+ *
+ * 所以下面那份是按奁**实际**的数据流写的，逐条对着代码：什么存在本地、
+ * 什么会联网、什么时候联网。**改代码时要回来改它** —— 一份和实现不符的
+ * 隐私政策比没有更糟。
+ *
+ * ## 面板样式为什么用 @Styles 而不是 @Builder
+ *
+ * `@Builder` 拿不到"一段 UI"当参数（那是 `@BuilderParam` 的活，而且只用于
+ * 组件）。写成 `this.panel(() => { ... })` 编译期就报 `';' expected` ——
+ * 报错位置指向调用行，看不出是"这种写法根本不支持"。
+ * `@Styles` 是 ArkUI 里复用**样式**的正规做法。
+ */
+@Entry
+@Component
+struct Settings {
+  @State versionName: string = '';
+  @State versionCode: number = 0;
+  /** 容器支持的 capsule API 版本。垫片那边是同一个常量。 */
+  readonly apiVersion: number = SUPPORTED_API_VERSION;
+  @State appCount: number = 0;
+  @State mode: string = Theme.current();
+
+  aboutToAppear(): void {
+    this.readVersion();
+    try {
+      this.appCount = LianHost.get().registry().scan().length;
+    } catch (err) {
+      hilog.warn(0x0000, TAG, '扫描应用失败: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  private readVersion(): void {
+    try {
+      const info: bundleManager.BundleInfo = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+      this.versionName = info.versionName;
+      this.versionCode = info.versionCode;
+    } catch (err) {
+      hilog.warn(0x0000, TAG, '读版本失败: %{public}s',
+        JSON.stringify(err as BusinessError));
+    }
+  }
+
+  /** 面板外观。四节共用。 */
+  @Styles
+  panelStyle() {
+    .width('100%')
+    .padding(Lacquer.PANEL_PAD)
+    .backgroundColor(Lacquer.SURFACE)
+    .borderRadius(Lacquer.RADIUS_PANEL)
+    .border({ width: 1, color: Lacquer.HAIRLINE })
+  }
+
+  @Builder
+  header() {
+    Row() {
+      Text('‹ 返回')
+        .fontSize(16)
+        .fontColor(Lacquer.INK)
+        .padding({ right: 16, top: 12, bottom: 12 })
+        .onClick(() => {
+          router.back();
+        })
+      Text('设置')
+        .fontSize(16)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(Lacquer.INK)
+        .layoutWeight(1)
+      Text('  ').width(48)
+    }
+    .width('100%')
+    .margin({ bottom: 8 })
+  }
+
+  @Builder
+  sectionTitle(text: string) {
+    Text(text)
+      .fontSize(Lacquer.SIZE_LABEL)
+      .letterSpacing(1.2)
+      .fontColor(Lacquer.INK_FAINT)
+      .margin({ top: 22, bottom: 8 })
+  }
+
+  /** 一行「标签 — 值」。 */
+  @Builder
+  infoRow(label: string, value: string) {
+    Row() {
+      Text(label)
+        .fontSize(Lacquer.SIZE_BODY)
+        .fontColor(Lacquer.INK_MUTED)
+      Blank()
+      Text(value)
+        .fontSize(Lacquer.SIZE_BODY)
+        .fontColor(Lacquer.INK)
+    }
+    .width('100%')
+    .padding({ top: 7, bottom: 7 })
+  }
+
+  /** 配色三选一。 */
+  @Builder
+  themeOption(label: string, value: string) {
+    Row() {
+      Text(label)
+        .fontSize(Lacquer.SIZE_BODY)
+        .fontColor(Lacquer.INK)
+        .layoutWeight(1)
+      if (this.mode === value) {
+        Text('✓')
+          .fontSize(16)
+          .fontColor(Lacquer.GILT)
+      }
+    }
+    .width('100%')
+    .padding({ top: 10, bottom: 10 })
+    .onClick(() => {
+      this.mode = value;
+      Theme.set(value);
+    })
+  }
+
+  @Builder
+  paragraph(text: string) {
+    Text(text)
+      .fontSize(13)
+      .lineHeight(21)
+      .fontColor(Lacquer.INK_MUTED)
+      .width('100%')
+      .margin({ bottom: 10 })
+  }
+
+  build() {
+    Column() {
+      this.header()
+
+      Scroll() {
+        Column() {
+          // ── 外观 ──
+          this.sectionTitle('外观')
+          Column() {
+            this.themeOption('跟随系统', THEME_AUTO)
+            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+            this.themeOption('浅色', THEME_LIGHT)
+            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+            this.themeOption('深色', THEME_DARK)
+          }
+          .panelStyle()
+
+          // ── 关于 ──
+          this.sectionTitle('关于')
+          Column() {
+            this.infoRow('版本', this.versionName.length > 0
+              ? `${this.versionName}（${this.versionCode}）` : '—')
+            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+            this.infoRow('容器 API', `v${this.apiVersion}`)
+            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+            this.infoRow('已装应用', `${this.appCount} 件`)
+          }
+          .panelStyle()
+
+          // ── 隐私 ──
+          this.sectionTitle('隐私')
+          Column() {
+            this.paragraph('奁不收集任何个人信息。')
+            this.paragraph('· 你导入的文件（.capsule / .bento.html）以及它们的全部数据，' +
+              '只存在这台设备上，不会上传到任何服务器。\n\n' +
+              '· 应用运行时的数据（文档、资产、设置）落在应用自己的私有目录里，' +
+              '别的应用读不到。\n\n' +
+              '· 奁本身不主动联网。')
+            this.paragraph('只有两处会联网，而且都由你主动触发：\n\n' +
+              '·「更新 bento 运行时」会从 bento.page 下载最新运行时。\n\n' +
+              '· 坚果云同步（尚未发布）会把数据上传到你自己配置的 WebDAV 服务器。')
+            this.paragraph('每个应用的联网能力可以在「长按应用 → 权限」里单独关掉。' +
+              '关掉之后它在系统层面就发不出请求 —— 不是「建议它别连」，' +
+              '是浏览器直接拦住。')
+          }
+          .panelStyle()
+
+          // ── 开源 ──
+          this.sectionTitle('开源组件')
+          Column() {
+            this.infoRow('bento', '应用运行时（随文档分发）')
+            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+            this.infoRow('html-anything', '排版模板 · Apache-2.0')
+          }
+          .panelStyle()
+
+          Text('奁 · 漆器盒子，装的是应用')
+            .fontSize(Lacquer.SIZE_LABEL)
+            .fontColor(Lacquer.INK_FAINT)
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .margin({ top: 26, bottom: 30 })
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(Lacquer.GROUND)
+    .padding({ left: Lacquer.GUTTER, right: Lacquer.GUTTER, top: 20 })
+  }
+}

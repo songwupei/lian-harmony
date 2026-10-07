@@ -3,6 +3,7 @@
     "pages/Index",
     "pages/AppRunner",
     "pages/AppPermissions",
+    "pages/Settings",
     "pages/DavProbe"
   ]
 }

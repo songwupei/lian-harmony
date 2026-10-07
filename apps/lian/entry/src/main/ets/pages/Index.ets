@@ -421,10 +421,35 @@ struct Index {
         .fontColor(Lacquer.INK_MUTED)
         .letterSpacing(0.5)
       this.themeToggle()
+      this.settingsButton()
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
     .padding({ bottom: 18 })
+  }
+
+  /**
+   * 设置入口。
+   *
+   * 主题切换**不搬进设置页** —— 那是个高频的临时动作（晚上想调暗一下），
+   * 埋进设置里要多点两次。设置页里也有一份三选一，两处都能改，
+   * 面向的是不同的使用节奏。
+   */
+  @Builder
+  settingsButton() {
+    Text('设置')
+      .fontSize(Lacquer.SIZE_LABEL)
+      .letterSpacing(1)
+      .fontColor(Lacquer.INK_MUTED)
+      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+      .borderRadius(Lacquer.RADIUS_BADGE)
+      .border({ width: 1, color: Lacquer.HAIRLINE })
+      .margin({ left: 8 })
+      .onClick(() => {
+        router.pushUrl({ url: 'pages/Settings' }).catch((err: BusinessError) => {
+          hilog.error(0x0000, TAG, '打开设置失败: %{public}s', JSON.stringify(err));
+        });
+      })
   }
 
   /**

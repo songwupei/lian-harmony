@@ -9,6 +9,11 @@ const KEY: string = 'colorMode';
 /** 用户没选过时的值：跟随系统 */
 const FOLLOW_SYSTEM: string = 'auto';
 
+/** 三个配色选择。设置页和首页按钮共用，避免字符串散落在各处。 */
+export const THEME_AUTO: string = 'auto';
+export const THEME_LIGHT: string = 'light';
+export const THEME_DARK: string = 'dark';
+
 /**
  * 深浅色切换。
  *
@@ -86,6 +91,30 @@ export class Theme {
   /** 回到跟随系统。 */
   static followSystem(): void {
     Theme.mode = FOLLOW_SYSTEM;
+    Theme.apply();
+    Theme.persist();
+  }
+
+  /**
+   * 当前的配色选择。
+   *
+   * 设置页要做"三选一"，就得知道现在选的是哪一个 —— `isDark()` 只回答
+   * 当前**渲染**成什么，回答不了"用户选的是跟随系统还是恰好系统就是深色"。
+   * 首页那个两态按钮够用是因为它写的是"点了会得到什么"，不显示当前状态。
+   */
+  static current(): string {
+    return Theme.mode;
+  }
+
+  /**
+   * 直接选一个模式。
+   *
+   * 和 `toggle()` 的区别是语义：toggle 是"换成另一个"（首页按钮要的），
+   * set 是"就这个"（设置页三选一要的）。用 toggle 实现三选一会在
+   * 点已选中项时把它切走 —— 那是个很别扭的 bug。
+   */
+  static set(mode: string): void {
+    Theme.mode = mode;
     Theme.apply();
     Theme.persist();
   }
