@@ -8,6 +8,15 @@ oh_modules/
 .hvigor/
 .hvigor-cache/
 
+# hvigor 生成的构建信息。**不是源码**，是 GenerateBuildProfile 任务按当前
+# 构建模式写出来的（debug 还是 release 由命令行决定）。
+#
+# 跟踪它的代价很具体：每次 `--release` 编译都会把它从 debug 改成 release，
+# 于是工作区永远是脏的 —— 出包时记下的 git commit 明明是对的， BUILD.json
+# 里却标着 "打包时工作区有未提交改动"，看多了就没人信这个标记了。
+# 而且代码里没有任何地方 import 它。
+BuildProfile.ets
+
 # 签名材料 —— 绝不能进版本库
 # 私钥泄露等于任何人都能伪造这个应用（ARCHITECTURE.md §6.1）
 #
@@ -21,6 +30,19 @@ signature/*
 *.csr
 password.txt
 keystore/
+
+# 设计系统 —— 不是本项目的代码，是别人产品的一部分
+#
+# `design-system.css` 是从桌面版 Capsule 的安装包里提取出来的资源（属于
+# Capsule，不是公开规范），所以不进这个公开仓库。它是**运行时的前提**：
+# 奁里跑的每个应用都按这套 token 写 CSS，宿主得提供同一份，样式才成立。
+#
+# 克隆之后跑一次：
+#     node tools/fetch-design-system.mjs
+#
+# 只影响 H5 应用的渲染，不影响编译 —— 缺了它工程照样能构建，只是应用
+# 的间距/字号/圆角会整片失效（var() 未定义会让整条声明作废）。
+apps/lian/entry/src/main/resources/rawfile/v1/design-system.css
 
 # 编辑器
 .idea/

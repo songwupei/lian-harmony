@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+/**
+ * 出一套应用图标（应用市场要 216 / 512 / 1024 三个尺寸）。
+ *
+ *   node tools/make-icons.mjs            出图到发布工作区
+ *   node tools/make-icons.mjs --check    只和现有的比，不写文件
+ *   node tools/make-icons.mjs --apply    出图并覆盖工程里那两处图标
+ *
+ * 需要系统里有 chromium（不需要装 playwright —— 用命令行截图就够，
+ * 少一层 npm 依赖，换台机器也能跑）。
+ *
+ * ## 图出到哪
+ *
+ * **发布工作区**（`~/harmony/apps/lian/store/icon/`），不是工程里。
+ * 提审材料属于发布产物，和 `releases/` 是一类东西 —— 三个工程原本都没有
+ * `store/` 目录，不该为这个往应用仓库里塞二进制。`--out` 可以改。
+ *
+ * `--apply` 才是写回工程的那一步：那两处是**应用自己的图标**（桌面显示用的），
+ * 和市场要交的 1024 图标不是一回事，只是同源。
+ *
+ * ## 为什么要渲染，不能放大
+ *
+ * 工程里原来的 app_icon.png 只有 512。市场要 1024 —— 直接把 512 放大一倍
+ * 会糊：那圈一像素的描金边和汉字的笔画边缘是最先烂掉的地方。
+ * 这份图标本来就是 CSS 画出来的（背景色 + 内嵌圆角描边 + 一个汉字），
+ * 按同一个配方重新渲染任意尺寸才是对的。
+ *
+ * ## 每个尺寸单独排版，不是缩放
+ *
+ * 216 不是 1024 缩来的。只有那圈描边例外：它是**一像素**的细线，
+ * 按比例缩会在小尺寸下糊成一道灰边，所以小尺寸给一个可见的下限。
+ *
+ * ## 覆盖的那两处
+ *
+ * 工程里图标有两个位置，名字不一样 —— **只改一处是踩过的坑**
+ * （桌面图标一直是旧的，因为改的是应用内那个）：
+ *
+ *   AppScope/resources/base/media/app_icon.png    桌面 / 市场图标
+ *   entry/src/main/resources/base/media/icon.png  应用内图标
+ */
+import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { dirname, resolve, join } from 'node:path';
+import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const CHECK = process.argv.includes('--check');
+const APPLY = process.argv.includes('--apply');
+
+// ── 设计参数。就是当初那版图标的配方，改这里等于改图标。──
+const BG = '#1c1917';                    // 漆底
+const GOLD = '#f0b429';                  // 描金
+const FRAME = 'rgba(240,180,41,.45)';    // 内嵌那道细边
+const GLYPH = '奁';
+const BASE = 200;                        // 设计基准画布
+const SIZES = [216, 512, 1024];
+
+function htmlFor(size) {
+  const s = size / BASE;
+  const inset = 8 * s;
+  const border = Math.max(1, Math.round(s)); // 一像素线在 216 下也要看得见
+  const fontSize = 114 * s;
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+  * { margin:0; padding:0; }
+  html, body { width:${size}px; height:${size}px; }
+  body {
+    background:${BG};
+    display:flex; align-items:center; justify-content:center;
+    position:relative; overflow:hidden;
+    font-family:"Noto Sans CJK SC","Source Han Sans SC","Noto Sans SC",sans-serif;
+  }
+  .frame { position:absolute; inset:${inset}px; border-radius:18%; border:${border}px solid ${FRAME}; }
+  .ch { font-size:${fontSize}px; line-height:1; color:${GOLD}; font-weight:500; }
+</style></head><body><div class="frame"></div><span class="ch">${GLYPH}</span></body></html>`;
+}
+
+function chromiumBin() {
+  for (const name of ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable']) {
+    for (const dir of (process.env.PATH || '').split(':')) {
+      const p = join(dir, name);
+      if (existsSync(p)) return p;
+    }
+  }
+  throw new Error('找不到 chromium —— 装一个，或改成用 playwright');
+}
+
+function render(size, outPath) {
+  const tmpHtml = `/tmp/lian-icon-${size}.html`;
+  writeFileSync(tmpHtml, htmlFor(size));
+  execFileSync(chromiumBin(), [
+    '--headless',
+    '--disable-gpu',
+    '--no-sandbox',
+    '--hide-scrollbars',
+    '--force-device-scale-factor=1',    // 不加的话 HiDPI 屏会截成两倍大
+    `--window-size=${size},${size}`,
+    `--screenshot=${outPath}`,
+    `file://${tmpHtml}`,
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  if (!existsSync(outPath)) throw new Error(`没截出图：${outPath}`);
+}
+
+// ── --check：和工程里现有的 512 比，确认配方没被改过 ──
+if (CHECK) {
+  const existing = join(ROOT, 'AppScope/resources/base/media/app_icon.png');
+  if (!existsSync(existing)) {
+    console.log(`没有可对比的文件：${existing}`);
+    process.exit(1);
+  }
+  mkdirSync('/tmp/icon-check', { recursive: true });
+  const rendered = '/tmp/icon-check/512.png';
+  render(512, rendered);
+
+  const total = 512 * 512;
+  let diff = 0;
+  try {
+    // 图像完全相同时 compare 返回 0 且不打印；不同时返回非零并把差值写到 stderr。
+    execFileSync('compare', ['-metric', 'AE', rendered, existing, 'null:'],
+      { stdio: ['ignore', 'ignore', 'pipe'] });
+  } catch (err) {
+    // ImageMagick 7 打的是两个值：「883.301 (0.00336952)」—— 绝对数 + 归一化。
+    // 直接 Number() 整个字符串会得到 NaN，得取第一个 token。
+    diff = Number(String(err.stderr).trim().split(/\s+/)[0]);
+    if (!Number.isFinite(diff)) diff = Infinity;
+  }
+  const pct = (diff / total * 100).toFixed(3);
+  console.log('渲染结果 vs 现有 app_icon.png：');
+  console.log(`  不同像素 ${diff} / ${total}  （${pct}%）`);
+  if (diff / total < 0.02) {
+    console.log('  → 配方对得上，可以出新尺寸');
+  } else {
+    console.log(`  → 差异偏大。先看 /tmp/icon-check/512.png 再决定`);
+  }
+  process.exit(0);
+}
+
+// ── 出图 ──
+// 默认写到发布工作区。用 --out <目录> 改。
+const outIdx = process.argv.indexOf('--out');
+const DEFAULT_OUT = join(homedir(), 'harmony', 'apps', 'lian', 'store', 'icon');
+const outDir = outIdx >= 0 && process.argv[outIdx + 1] ? process.argv[outIdx + 1] : DEFAULT_OUT;
+mkdirSync(outDir, { recursive: true });
+const made = [];
+for (const size of SIZES) {
+  const out = join(outDir, `app_icon-${size}.png`);
+  render(size, out);
+  made.push(out);
+  console.log(`  app_icon-${size}.png`);
+}
+
+if (APPLY) {
+  // 桌面图标用 512 那一档（工程里原本就是 512）
+  const src = made.find((p) => p.includes('-512.'));
+  for (const dest of [
+    'AppScope/resources/base/media/app_icon.png',
+    'entry/src/main/resources/base/media/icon.png',
+  ]) {
+    const full = join(ROOT, dest);
+    if (existsSync(full)) {
+      writeFileSync(full, readFileSync(src));
+      console.log(`  已覆盖 ${dest}`);
+    }
+  }
+}
+
+console.log(`\n输出：${outDir.replace(ROOT + '/', '')}`);
+if (!APPLY) {
+  console.log('确认没问题后，加 --apply 覆盖工程里的两处图标。');
+}

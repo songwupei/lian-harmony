@@ -24,7 +24,10 @@ SIG_DIR="signature"
 SIGN_TOOL="$HARMONY_HOME/sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar"
 OUT_DIR="entry/build/default/outputs/default"
 UNSIGNED="$OUT_DIR/entry-default-unsigned.hap"
+# 发布包用独立文件名：两种签名的产物放在一起时，靠文件名就能分辨，
+# 不会出现"以为在测发布包、实际装的是调试包"这种事。
 SIGNED="$OUT_DIR/entry-default-signed.hap"
+RELEASE_SIGNED="$OUT_DIR/entry-default-release.hap"
 BUNDLE="com.songwupei.lian"
 
 MODE="debug"
@@ -38,10 +41,28 @@ case "${1:-}" in
   *) echo "未知参数：$1"; echo "用法见文件头的注释"; exit 1 ;;
 esac
 
-# 按模式选签名材料。发布版是另一套（另一张证书 + 另一个 profile）。
+# 按模式选签名材料。
+#
+# **发布版复用调试那份私钥库（`lian-debug.p12`）。** 看起来像在偷懒，其实
+# 是 AGC 的证书签发模型决定的：
+#
+#   AGC 签发证书时用的是**我们提交的 CSR 里的公钥**。也就是说私钥从头到尾
+#   都只存在于本地这一份 .p12 里，AGC 那边根本没有、也不需要。所谓
+#   "证书只能下载一次"针对的是 AGC 代为生成密钥对的情形 —— 我们不是那种。
+#
+# 已验证（2026-10-07）：
+#
+#   lian-release.cer 叶子证书  CN=宋吴培(2052542909542074561)\,Release
+#                              CN=habit-debug（p12 里的那份）
+#                                公钥 sha256 前 8 字节 均为 e99d3b81829b9098  ← 同一对
+#   用 lian-debug.p12 + lian-release.cer + lianRelease.p7b 签名
+#     → sign-app success
+#     → verify-app: Digest verify result: true / Verify success
+#
+# habit 和 zimiao 两个工程用的也是这个办法（见各自 signature/README.md）。
 case "$MODE" in
   release)
-    P12="$SIG_DIR/lianRelease.p12"
+    P12="$SIG_DIR/lian-debug.p12"
     CER="$SIG_DIR/lian-release.cer"
     P7B="$SIG_DIR/lianRelease.p7b"
     BUILD_ARGS=(--no-daemon -p buildMode=release)
@@ -71,8 +92,8 @@ for f in "$P12" "$CER" "$P7B" "$SIG_DIR/password.txt"; do
     echo "缺签名材料：$f"
     if [ "$MODE" = "release" ]; then
       echo
-      echo "  发布版的私钥（.p12）只能从 AGC 拿到，而且**只在创建证书时能下载一次**。"
-      echo "  证书链可以自己拼：tools/make-release-cert.sh"
+      echo "  发布版要的是上面那三份（证书链 + 发布 Profile），私钥共用 lian-debug.p12。"
+      echo "  证书链可以从 Profile 里拆出来：tools/make-release-cert.sh"
       echo "  详细说明见 signature/README.md 的「发布版签名」一节。"
     else
       echo "  生成步骤见 signature/README.md"
@@ -106,6 +127,12 @@ echo "==> 密钥库别名：$KEY_ALIAS"
 
 build
 
+if [ "$MODE" = "release" ]; then
+  OUT_SIGNED="$RELEASE_SIGNED"
+else
+  OUT_SIGNED="$SIGNED"
+fi
+
 echo "==> 签名"
 java -jar "$SIGN_TOOL" sign-app \
   -mode localSign \
@@ -113,14 +140,74 @@ java -jar "$SIGN_TOOL" sign-app \
   -appCertFile "$CER" \
   -profileFile "$P7B" \
   -inFile "$UNSIGNED" \
-  -outFile "$SIGNED" \
+  -outFile "$OUT_SIGNED" \
   -keystoreFile "$P12" \
   -keyAlias "$KEY_ALIAS" \
   -keyPwd "$PWD_SIG" \
   -keystorePwd "$PWD_SIG" \
   -compatibleVersion 18 2>&1 | tail -5
 
-ls -lh "$SIGNED"
+# 签完立刻验一次。签名工具报 "sign-app success" 只说明它把签名块**写进去了**，
+# 不代表写进去的东西自洽 —— 验签是独立的一次检查，几秒钟的事。发布流程里
+# "签了但没验"是最不该省的一步：提审被打回来才知道，代价是一轮审核周期。
+echo "==> 验签"
+VERIFY_TMP="$(mktemp -d)"
+if java -jar "$SIGN_TOOL" verify-app -inFile "$OUT_SIGNED" \
+     -outCertChain "$VERIFY_TMP/chain.cer" -outProfile "$VERIFY_TMP/p.p7b" 2>&1 \
+   | tail -3 | tee /dev/stderr | grep -q "verify-app success"; then
+  echo "==> 验签通过"
+else
+  echo "!! 验签失败。这个包不能提审。" >&2
+  rm -rf "$VERIFY_TMP"
+  exit 1
+fi
+rm -rf "$VERIFY_TMP"
+
+ls -lh "$OUT_SIGNED"
+
+# ---- App Pack（.app）----
+#
+# 应用市场要的是 .app（App Pack），不是 .hap。.app 是个 zip，里面装着 hap
+# 加一份 pack.info —— 光有 hap 传不上去。
+#
+# 只有发布模式才做：调试包不进市场，没有整包可签。
+if [ "$MODE" = "release" ]; then
+  echo "==> 打 App Pack（.app）"
+  hvigorw assembleApp --no-daemon 2>&1 | grep -E "BUILD|ERROR" | tail -2
+
+  # 前缀来自工程目录名（lian-default-*.app），不是包名 —— 所以动态找，
+  # 别硬编码，改了目录名也不至于悄悄失效。
+  APP_UNSIGNED="$(ls build/outputs/default/*-unsigned.app 2>/dev/null | head -1)"
+  if [ -n "$APP_UNSIGNED" ]; then
+    APP_SIGNED="${APP_UNSIGNED/-unsigned/-release}"
+    echo "==> 签名 App Pack"
+    # .app 是 zip 形态，要 -inForm zip；少了它签名工具会当成 hap 解析然后失败
+    java -jar "$SIGN_TOOL" sign-app \
+      -mode localSign \
+      -signAlg SHA256withECDSA \
+      -appCertFile "$CER" \
+      -profileFile "$P7B" \
+      -inFile "$APP_UNSIGNED" \
+      -outFile "$APP_SIGNED" \
+      -inForm zip \
+      -keystoreFile "$P12" \
+      -keyAlias "$KEY_ALIAS" \
+      -keyPwd "$PWD_SIG" \
+      -keystorePwd "$PWD_SIG" 2>&1 | tail -3
+
+    echo "==> 验签 App Pack"
+    VERIFY_APP_TMP="$(mktemp -d)"
+    java -jar "$SIGN_TOOL" verify-app -inFile "$APP_SIGNED" \
+      -outCertChain "$VERIFY_APP_TMP/chain.cer" \
+      -outProfile "$VERIFY_APP_TMP/p.p7b" 2>&1 | tail -2
+    rm -rf "$VERIFY_APP_TMP"
+    ls -lh "$APP_SIGNED"
+    echo "==> 提审交这个：${APP_SIGNED}"
+  else
+    echo "!! 没找到 .app（检查 assembleApp 的输出路径：build/outputs/default/）" >&2
+    exit 1
+  fi
+fi
 
 if [ "$INSTALL" = "yes" ]; then
   if [ "$MODE" = "release" ]; then
@@ -130,7 +217,7 @@ if [ "$INSTALL" = "yes" ]; then
     exit 0
   fi
   echo "==> 安装到设备"
-  hdc install -r "$SIGNED"
+  hdc install -r "$OUT_SIGNED"
   echo "==> 启动"
   hdc shell aa start -a EntryAbility -b "$BUNDLE"
 fi
