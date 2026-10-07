@@ -1,8 +1,11 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="zh-CN">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="capsule-api-version" content="1">
+<!-- 标题不要改：appId 由它派生（html.app-<标题哈希>）。改标题 = 换 appId =
+     首页多出一个应用，老的留在那儿、数据成孤儿。 -->
 <title>Growth Squad · Sprint 38 Board</title>
 <style>
   :root {
@@ -101,18 +104,76 @@
     .board { grid-template-columns: 1fr 1fr; }
   }
   @media (max-width: 720px) { .board { grid-template-columns: 1fr; } }
+
+  /* ── 下面这些是"让样板能用"加的，上面是原来的样式，没动 ── */
+  .kb-empty { padding: 18px 6px; color: var(--muted); font-size: 12.5px; text-align: center;
+              border: 1px dashed var(--line); border-radius: 8px; }
+  .icon-btn.active, .chip.active { background: var(--ink, #111); color: #fff; border-color: transparent; }
+  .store-note { font-size: 11.5px; color: var(--muted); padding: 10px 2px 0; }
+
+  /* 卡片菜单：从底部升起的小面板 */
+  .kb-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 40;
+                 display: none; }
+  .kb-backdrop.show { display: block; }
+  .kb-menu { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 41;
+             background: #fff; border-radius: 14px; padding: 14px;
+             box-shadow: 0 10px 40px rgba(0,0,0,.28); display: none; }
+  .kb-menu.show { display: block; }
+  .kb-menu h5 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: #0f172a;
+                overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kb-menu .row { display: flex; gap: 8px; }
+  .kb-menu button { flex: 1; padding: 11px 6px; border-radius: 10px; border: 1px solid #e2e8f0;
+                    background: #f8fafc; font-size: 13px; font-family: inherit; cursor: pointer;
+                    color: #0f172a; }
+  .kb-menu button:disabled { opacity: .38; }
+  .kb-menu button.danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+  .kb-menu button.primary { background: #111; border-color: #111; color: #fff; }
+  .kb-menu input { width: 100%; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px;
+                   font-size: 14px; font-family: inherit; margin-bottom: 10px; }
+  .kb-tagpick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .kb-tagpick span { padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 999px;
+                     font-size: 12px; cursor: pointer; color: #334155; }
+  .kb-tagpick span.on { background: #111; border-color: #111; color: #fff; }
+  .kb-newrow { display: flex; align-items: center; justify-content: space-between;
+               font-size: 13px; color: #334155; margin-bottom: 10px; }
+  .kb-newrow input { width: 64px; margin: 0 0 0 6px; text-align: center; }
+  .kb-newrow #nfMsg { color: #b91c1c; font-size: 12px; }
+
+  /* ── 手机宽度下的处理 ──────────────────────────────────────────
+     模板原作有 ≤1180px / ≤720px 两个断点，但只改了栅格列数：
+     `.topbar` 和 `.filterbar` 是 flex 且不换行，窄屏下内容溢出到屏幕外
+     （⌘ Filter 和标签被切掉）。下面这段是补的。
+
+     另一处是**故意改掉模板的判断**：它 ≤720px 时把看板改成单列堆叠。
+     手机上竖着堆四列会变成一条很长的页面，而且看不出"板"这个形状 ——
+     看板的列是要能横向对照的。改成横滑，和 Trello / Jira 的手机版一致。 */
+  @media (max-width: 760px) {
+    main { padding: 12px 14px 20px; }
+    .topbar { flex-wrap: wrap; gap: 8px; }
+    .topbar input.search { flex: 1 1 120px; max-width: none; }
+    .filterbar { overflow-x: auto; padding: 10px 12px; gap: 8px; }
+    .filterbar .spacer { display: none; }
+    .chip-row { flex-wrap: nowrap; }
+    .board {
+      grid-template-columns: repeat(4, 78vw);
+      overflow-x: auto; padding-bottom: 10px;
+      scroll-snap-type: x proximity;
+    }
+    .col { min-height: 320px; scroll-snap-align: start; }
+    aside.sidebar { border-left: 0; border-top: 1px solid var(--line); }
+  }
 </style>
 </head>
 <body>
 <div class="app">
   <main>
-    <div class="topbar">
+<div class="topbar">
       <span class="crumb">Northwind / Growth squad</span>
       <span class="sprint-chip"><span class="dot"></span>Sprint 38 · Day 6 of 10</span>
       <div class="topbar-spacer"></div>
-      <input class="search" placeholder="Search tickets…" />
-      <button class="icon-btn">⌘ Filter</button>
-      <button class="icon-btn">+ New</button>
+      <input class="search" id="search" placeholder="Search tickets…" />
+      <button class="icon-btn" id="btnFilter">⌘ Filter</button>
+      <button class="icon-btn" id="btnNew">+ New</button>
     </div>
 
     <div class="filterbar">
@@ -125,146 +186,605 @@
         <span class="av" style="background: #c8cdd9; color: #5e6478;">+1</span>
       </div>
       <span class="filter-label" style="margin-left: 18px;">Labels</span>
-      <div class="chip-row">
-        <span class="chip active">Active sprint</span>
-        <span class="chip">Bug</span>
-        <span class="chip">Feature</span>
-        <span class="chip">Research</span>
-      </div>
+      <div class="chip-row" id="chipRow"></div>
       <div class="spacer"></div>
-      <span class="chip">Group · Status</span>
-      <span class="chip">Sort · Priority</span>
+      <span class="chip" id="btnGroup">Group · Status</span>
+      <span class="chip" id="btnSort">Sort · Priority</span>
     </div>
 
-    <div class="board">
-      <div class="col">
-        <div class="col-head"><div class="col-name"><span class="swatch gray"></span>Backlog</div><span class="col-count">5</span></div>
-        <div class="card">
-          <span class="card-tag tag-feat">Feature</span>
-          <div class="card-title">Add empty-state illustration to onboarding step 2</div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-dev">DP</span><span class="pts">3 pts</span></div><span>NW-241</span></div>
-        </div>
-        <div class="card">
-          <span class="card-tag tag-design">Design</span>
-          <div class="card-title">Refresh notification settings page tokens</div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-mira">MR</span><span class="pts">2 pts</span></div><span>NW-237</span></div>
-        </div>
-        <div class="card">
-          <span class="card-tag tag-research">Research</span>
-          <div class="card-title">Interview 5 new Enterprise admins about 2FA enforcement</div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-pri">PB</span><span class="pts">5 pts</span></div><span>NW-225</span></div>
-        </div>
-        <div class="card">
-          <span class="card-tag tag-chore">Chore</span>
-          <div class="card-title">Migrate legacy auth logs to new schema</div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-cale">CA</span><span class="pts">3 pts</span></div><span>NW-219</span></div>
-        </div>
-        <div class="card">
-          <span class="card-tag tag-bug">Bug</span>
-          <div class="card-title">CSV export drops emoji from project names</div>
-          <div class="card-meta"><div class="left"><span class="av-sm">+</span><span class="pts">1 pt</span></div><span>NW-244</span></div>
-        </div>
-        <div class="add-card">+ New card</div>
-      </div>
-
-      <div class="col">
-        <div class="col-head"><div class="col-name"><span class="swatch violet"></span>In progress</div><span class="col-count">4</span></div>
-        <div class="card">
-          <span class="card-tag tag-feat">Feature</span>
-          <div class="card-title">TOTP enrollment UI in member settings</div>
-          <div class="progress"><span style="width: 70%"></span></div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-dev">DP</span><span class="pts">5 pts</span></div><span>NW-201</span></div>
-        </div>
-        <div class="card">
-          <span class="card-tag tag-feat">Feature</span>
-          <div class="card-title">Recovery codes — generate, download, regenerate</div>
-          <div class="progress"><span style="width: 45%"></span></div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-pri">PB</span><span class="pts">3 pts</span></div><span>NW-202</span></div>
-        </div>
-        <div class="card">
-          <span class="card-tag tag-bug">Bug</span>
-          <div class="card-title">Fix focus-trap regression in command bar</div>
-          <div class="progress"><span style="width: 80%"></span></div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-cale">CA</span><span class="pts">2 pts</span></div><span>NW-238</span></div>
-        </div>
-        <div class="card">
-          <span class="card-tag tag-design">Design</span>
-          <div class="card-title">2FA challenge step — visual + microcopy</div>
-          <div class="progress"><span style="width: 30%"></span></div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-mira">MR</span><span class="pts">3 pts</span></div><span>NW-205</span></div>
-        </div>
-      </div>
-
-      <div class="col">
-        <div class="col-head"><div class="col-name"><span class="swatch amber"></span>In review</div><span class="col-count">3</span></div>
-        <div class="card">
-          <span class="card-tag tag-feat">Feature</span>
-          <div class="card-title">Audit-log entries for 2FA setup events</div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-pri">PB</span><span class="pts">2 pts</span></div><span>NW-198</span></div>
-        </div>
-        <div class="card">
-          <span class="card-tag tag-design">Design</span>
-          <div class="card-title">Settings nav restructure (left rail)</div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-mira">MR</span><span class="pts">3 pts</span></div><span>NW-189</span></div>
-        </div>
-        <div class="card">
-          <span class="card-tag tag-bug">Bug</span>
-          <div class="card-title">Workspace switcher resets scroll on close</div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-cale">CA</span><span class="pts">1 pt</span></div><span>NW-233</span></div>
-        </div>
-      </div>
-
-      <div class="col">
-        <div class="col-head"><div class="col-name"><span class="swatch green"></span>Done</div><span class="col-count">6</span></div>
-        <div class="card" style="opacity: 0.85;">
-          <span class="card-tag tag-feat">Feature</span>
-          <div class="card-title">Workspace 2FA enforcement policy (admin)</div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-dev">DP</span><span class="pts">5 pts</span></div><span>NW-181</span></div>
-        </div>
-        <div class="card" style="opacity: 0.85;">
-          <span class="card-tag tag-chore">Chore</span>
-          <div class="card-title">Bump auth library to 4.2.0</div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-cale">CA</span><span class="pts">1 pt</span></div><span>NW-176</span></div>
-        </div>
-        <div class="card" style="opacity: 0.85;">
-          <span class="card-tag tag-research">Research</span>
-          <div class="card-title">2FA usability sessions (n=8)</div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-pri">PB</span><span class="pts">3 pts</span></div><span>NW-172</span></div>
-        </div>
-        <div class="card" style="opacity: 0.85;">
-          <span class="card-tag tag-design">Design</span>
-          <div class="card-title">Settings tokens audit</div>
-          <div class="card-meta"><div class="left"><span class="av-sm av-mira">MR</span><span class="pts">2 pts</span></div><span>NW-168</span></div>
-        </div>
-      </div>
-    </div>
+        <div class="board" id="board"></div>
+    <div class="store-note" id="storeNote"></div>
   </main>
 
-  <aside class="sidebar">
+<aside class="sidebar">
     <div class="pulse">
       <div>
         <h4>Sprint pulse</h4>
-        <div class="pulse-stat"><span>Completed</span><strong>22 of 38 pts</strong></div>
-        <div class="pulse-bar" style="margin-top: 6px;"><span style="width: 58%"></span></div>
+        <div class="pulse-stat"><span>Completed</span><strong id="pulseDone">—</strong></div>
+        <div class="pulse-bar" style="margin-top: 6px;"><span id="pulseBar" style="width: 0%"></span></div>
       </div>
       <div>
         <h4>Top contributors</h4>
-        <div class="top-list">
-          <div class="top-row"><span class="av-sm av-dev">DP</span><span>Devon Park</span><strong>9 pts</strong></div>
-          <div class="top-row"><span class="av-sm av-mira">MR</span><span>Mira Reddy</span><strong>5 pts</strong></div>
-          <div class="top-row"><span class="av-sm av-pri">PB</span><span>Priya Banerjee</span><strong>5 pts</strong></div>
-          <div class="top-row"><span class="av-sm av-cale">CA</span><span>Caleb Renner</span><strong>3 pts</strong></div>
-        </div>
+        <div class="top-list" id="topList"></div>
       </div>
       <div>
         <h4>Blocked</h4>
-        <div class="pill-block">
-          <strong>1 ticket needs unblock.</strong>
-          <p style="margin: 6px 0 0; color: var(--muted); font-size: 12.5px;">NW-205 (2FA challenge design) is waiting on a copy review from Brand. Mention @Sasha or move it back to backlog.</p>
-        </div>
+        <div class="pill-block" id="blockedBox"></div>
       </div>
     </div>
   </aside>
 </div>
+
+  <div class="kb-backdrop" id="menuBackdrop"></div>
+  <div class="kb-menu" id="menu">
+    <h5 id="menuTitle"></h5>
+    <div class="row">
+      <button id="menuLeft">← 移到前一列</button>
+      <button id="menuRight">移到后一列 →</button>
+      <button id="menuDel" class="danger">删除</button>
+    </div>
+  </div>
+
+  <!-- 新建卡片的面板。
+       **不能用 window.prompt()** —— 奁的容器没实现输入框，调了会被当成"取消"
+       （日志里明确写着：应用调用了 prompt()，容器暂未实现输入框，按取消处理）。
+       所以自己画一个。 -->
+  <div class="kb-menu" id="newForm">
+    <h5>新建卡片</h5>
+    <input id="nfTitle" placeholder="要做什么？">
+    <div class="kb-tagpick" id="nfTags"></div>
+    <div class="kb-newrow">
+      <label>点数 <input id="nfPts" type="number" min="0" max="21" value="3"></label>
+      <span id="nfMsg"></span>
+    </div>
+    <div class="row">
+      <button id="nfCancel">取消</button>
+      <button id="nfOk" class="primary">添加</button>
+    </div>
+  </div>
+
+<script>
+/* ==========================================================================
+   Sprint 看板 —— 能用的那一半
+   --------------------------------------------------------------------------
+   这份 HTML 的排版是现成的（html-anything 的样板），原来**一个 script 都没有**：
+   ⌘ Filter 是个 <button> 标签，标签页是 <span>，搜索框不会过滤任何东西。
+   点半天没反应，用户会以为容器坏了 —— 那不是容器的问题，是这里没有行为。
+
+   加的东西：
+     筛选   标签切换（可多选）+ 搜索框，真的过滤卡片
+     分组   「Group · Status」在按状态 / 按人分列之间切换
+     排序   「Sort · Priority」按点数从高到低
+     新建   「+ New」和每列底部的「+ New card」
+     移动   点卡片 → 底部弹出「移到左/右一列、删除」
+     持久化 卡片存在容器里，关掉再打开还在
+
+   ## 同一个文件，两种身份
+   容器里（奁）走 `window.capsule.collection('cards')` —— 数据落在应用私有库里，
+   导出应用时能一起带走。
+   浏览器里直接双击打开时没有 `window.capsule`，**降级到 localStorage** ——
+   同一个文件照样能用，只是数据只在那个浏览器里。
+
+   这不是"两套代码"，是同一套逻辑底下换一个存储后端（看 makeStore）。
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  /* ── 列 ────────────────────────────────────────────────────────── */
+  var COLS = [
+    { id: 'backlog',  name: 'Backlog',     swatch: 'gray'   },
+    { id: 'progress', name: 'In progress', swatch: 'violet' },
+    { id: 'review',   name: 'In review',   swatch: 'amber'  },
+    { id: 'done',     name: 'Done',        swatch: 'green'  }
+  ];
+
+  /* 标签 → 样式类。样式是样板原有的，这里只是按数据挑 */
+  var TAG_CLS = {
+    Feature: 'tag-feat', Bug: 'tag-bug', Design: 'tag-design',
+    Research: 'tag-research', Chore: 'tag-chore'
+  };
+  var WHO_CLS   = { DP: 'av-dev', MR: 'av-mira', PB: 'av-pri', CA: 'av-cale' };
+  var WHO_NAME  = { DP: 'Devon Park', MR: 'Mira Reddy', PB: 'Priya Banerjee', CA: 'Caleb Renner' };
+  var WHO_SWATCH = { DP: 'violet', MR: 'amber', PB: 'green', CA: 'gray' };
+
+  /* ── 种子数据 ──────────────────────────────────────────────────────
+     原来那张板子上画的 16 张卡。第一次打开时铺进去，之后就归用户了 ——
+     再打开读的是存储里的，改动会留下来。 */
+  var SEED = [
+  {
+    "col": "backlog",
+    "tag": "Feature",
+    "title": "Add empty-state illustration to onboarding step 2",
+    "who": "DEV",
+    "pts": 3,
+    "key": "NW-241"
+  },
+  {
+    "col": "backlog",
+    "tag": "Design",
+    "title": "Refresh notification settings page tokens",
+    "who": "MIRA",
+    "pts": 2,
+    "key": "NW-237"
+  },
+  {
+    "col": "backlog",
+    "tag": "Research",
+    "title": "Interview 5 new Enterprise admins about 2FA enforcement",
+    "who": "PRI",
+    "pts": 5,
+    "key": "NW-225"
+  },
+  {
+    "col": "backlog",
+    "tag": "Chore",
+    "title": "Migrate legacy auth logs to new schema",
+    "who": "CALE",
+    "pts": 3,
+    "key": "NW-219"
+  },
+  {
+    "col": "backlog",
+    "tag": "Bug",
+    "title": "CSV export drops emoji from project names",
+    "who": "",
+    "pts": 1,
+    "key": "NW-244"
+  },
+  {
+    "col": "progress",
+    "tag": "Feature",
+    "title": "TOTP enrollment UI in member settings",
+    "who": "DEV",
+    "pts": 5,
+    "key": "NW-201",
+    "progress": 70
+  },
+  {
+    "col": "progress",
+    "tag": "Feature",
+    "title": "Recovery codes — generate, download, regenerate",
+    "who": "PRI",
+    "pts": 3,
+    "key": "NW-202",
+    "progress": 45
+  },
+  {
+    "col": "progress",
+    "tag": "Bug",
+    "title": "Fix focus-trap regression in command bar",
+    "who": "CALE",
+    "pts": 2,
+    "key": "NW-238",
+    "progress": 80
+  },
+  {
+    "col": "progress",
+    "tag": "Design",
+    "title": "2FA challenge step — visual + microcopy",
+    "who": "MIRA",
+    "pts": 3,
+    "key": "NW-205",
+    "progress": 30
+  },
+  {
+    "col": "review",
+    "tag": "Feature",
+    "title": "Audit-log entries for 2FA setup events",
+    "who": "PRI",
+    "pts": 2,
+    "key": "NW-198"
+  },
+  {
+    "col": "review",
+    "tag": "Design",
+    "title": "Settings nav restructure (left rail)",
+    "who": "MIRA",
+    "pts": 3,
+    "key": "NW-189"
+  },
+  {
+    "col": "review",
+    "tag": "Bug",
+    "title": "Workspace switcher resets scroll on close",
+    "who": "CALE",
+    "pts": 1,
+    "key": "NW-233"
+  },
+  {
+    "col": "done",
+    "tag": "Feature",
+    "title": "Workspace 2FA enforcement policy (admin)",
+    "who": "DEV",
+    "pts": 5,
+    "key": "NW-181"
+  },
+  {
+    "col": "done",
+    "tag": "Chore",
+    "title": "Bump auth library to 4.2.0",
+    "who": "CALE",
+    "pts": 1,
+    "key": "NW-176"
+  },
+  {
+    "col": "done",
+    "tag": "Research",
+    "title": "2FA usability sessions (n=8)",
+    "who": "PRI",
+    "pts": 3,
+    "key": "NW-172"
+  },
+  {
+    "col": "done",
+    "tag": "Design",
+    "title": "Settings tokens audit",
+    "who": "MIRA",
+    "pts": 2,
+    "key": "NW-168"
+  }
+];
+
+  /* ── 存储：有容器用容器，没有就 localStorage ────────────────────── */
+  function makeStore() {
+    var cap = window.capsule;
+    if (cap && typeof cap.collection === 'function') {
+      var col = cap.collection('cards');
+      return {
+        kind: 'capsule',
+        all: function () { return col.find({}); },
+        add: function (doc) { return col.insert(doc); },
+        set: function (id, patch) { return col.update({ _id: id }, patch); },
+        del: function (id) { return col.remove({ _id: id }); }
+      };
+    }
+    /* 浏览器里：localStorage。接口和上面**逐字对齐**，上层不用知道用的是哪个 */
+    var KEY = 'kanban.cards.v1';
+    function read() {
+      try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; }
+    }
+    function write(a) {
+      try { localStorage.setItem(KEY, JSON.stringify(a)); } catch (e) {}
+    }
+    return {
+      kind: 'local',
+      all: function () { return Promise.resolve(read()); },
+      add: function (doc) {
+        var a = read();
+        doc._id = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        a.push(doc); write(a);
+        return Promise.resolve(doc);
+      },
+      set: function (id, patch) {
+        var a = read();
+        a.forEach(function (it) {
+          if (it._id === id) { for (var k in patch) { if (patch.hasOwnProperty(k)) it[k] = patch[k]; } }
+        });
+        write(a);
+        return Promise.resolve(true);
+      },
+      del: function (id) {
+        write(read().filter(function (it) { return it._id !== id; }));
+        return Promise.resolve(true);
+      }
+    };
+  }
+
+  /* ── 状态 ── */
+  var store = makeStore();
+  var cards = [];
+  var tagFilter = [];        // 空 = 不过滤
+  var keyword = '';
+  var groupBy = 'status';    // status | person
+  var sortByPts = false;
+
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  /* ── 筛选 ── */
+  function visible(c) {
+    if (tagFilter.length && tagFilter.indexOf(c.tag) < 0) { return false; }
+    if (keyword) {
+      var hay = (c.title + ' ' + (c.key || '') + ' ' + (c.tag || '')).toLowerCase();
+      if (hay.indexOf(keyword) < 0) { return false; }
+    }
+    return true;
+  }
+
+  function columns() {
+    if (groupBy === 'status') { return COLS; }
+    var out = [];
+    Object.keys(WHO_NAME).forEach(function (k) {
+      out.push({ id: k, name: WHO_NAME[k], swatch: WHO_SWATCH[k] || 'gray', person: k });
+    });
+    return out;
+  }
+
+  function cardsOf(colId) {
+    var list = cards.filter(function (c) {
+      return groupBy === 'status' ? c.col === colId : c.who === colId;
+    }).filter(visible);
+    if (sortByPts) {
+      list = list.slice().sort(function (a, b) { return (b.pts || 0) - (a.pts || 0); });
+    }
+    return list;
+  }
+
+  /* ── 渲染 ── */
+  function render() {
+    var board = $('board');
+    board.innerHTML = '';
+
+    columns().forEach(function (col) {
+      var list = cardsOf(col.id);
+
+      var wrap = document.createElement('div');
+      wrap.className = 'col';
+      wrap.dataset.col = col.id;
+
+      var head = document.createElement('div');
+      head.className = 'col-head';
+      head.innerHTML =
+        '<div class="col-name"><span class="swatch ' + col.swatch + '"></span>' + esc(col.name) + '</div>' +
+        '<span class="col-count">' + list.length + '</span>';
+      wrap.appendChild(head);
+
+      if (!list.length) {
+        var empty = document.createElement('div');
+        empty.className = 'kb-empty';
+        empty.textContent = cards.length ? '没有符合条件的卡片' : '还没有卡片';
+        wrap.appendChild(empty);
+      }
+
+      list.forEach(function (c) { wrap.appendChild(cardEl(c)); });
+
+      var add = document.createElement('div');
+      add.className = 'add-card';
+      add.textContent = '+ New card';
+      add.addEventListener('click', function () { openNew(col); });
+      wrap.appendChild(add);
+
+      board.appendChild(wrap);
+    });
+
+    renderSide();
+    renderChips();
+    $('storeNote').textContent = store.kind === 'capsule'
+      ? '卡片存在容器里：导出应用时一起带走'
+      : '浏览器模式：卡片存在 localStorage 里（这个文件在奁里打开时会存进容器）';
+  }
+
+  function cardEl(c) {
+    var d = document.createElement('div');
+    d.className = 'card';
+    d.dataset.id = c._id;
+    if (c.col === 'done') { d.style.opacity = '0.85'; }
+    d.innerHTML =
+      '<span class="card-tag ' + (TAG_CLS[c.tag] || 'tag-feat') + '">' + esc(c.tag) + '</span>' +
+      '<div class="card-title">' + esc(c.title) + '</div>' +
+      (c.progress ? '<div class="progress"><span style="width:' + c.progress + '%"></span></div>' : '') +
+      '<div class="card-meta"><div class="left">' +
+        '<span class="av-sm ' + (WHO_CLS[c.who] || '') + '">' + esc(c.who || '+') + '</span>' +
+        '<span class="pts">' + (c.pts || 0) + ' pt' + ((c.pts || 0) > 1 ? 's' : '') + '</span>' +
+      '</div><span>' + esc(c.key || '') + '</span></div>';
+    d.addEventListener('click', function () { openMenu(c); });
+    return d;
+  }
+
+  /* 侧栏的数字也从数据算 —— 原来那几个是写死的，卡片一动就对不上了 */
+  function renderSide() {
+    var total = 0, done = 0;
+    cards.forEach(function (c) { total += (c.pts || 0); if (c.col === 'done') { done += (c.pts || 0); } });
+    $('pulseDone').textContent = done + ' of ' + total + ' pts';
+    $('pulseBar').style.width = (total ? Math.round(done / total * 100) : 0) + '%';
+
+    var by = {};
+    cards.forEach(function (c) {
+      if (c.col === 'done' && c.who) { by[c.who] = (by[c.who] || 0) + (c.pts || 0); }
+    });
+    var top = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).slice(0, 4);
+    $('topList').innerHTML = top.length ? top.map(function (k) {
+      return '<div class="top-row"><span class="av-sm ' + (WHO_CLS[k] || '') + '">' + esc(k) + '</span>' +
+             '<span>' + esc(WHO_NAME[k] || k) + '</span><strong>' + by[k] + ' pts</strong></div>';
+    }).join('') : '<div class="top-row"><span>还没有完成的任务</span></div>';
+
+    var review = cards.filter(function (c) { return c.col === 'review'; });
+    $('blockedBox').innerHTML = review.length
+      ? '<strong>' + review.length + ' 张卡在评审中。</strong>' +
+        '<p style="margin:6px 0 0;color:var(--muted);font-size:12.5px;">' +
+        esc(review[0].key + '（' + review[0].title + '）') + ' 还没定下来。</p>'
+      : '<strong>没有卡在评审。</strong>';
+  }
+
+  /* 筛选标签是从**数据里实际出现的标签**生成的 ——
+     写死的话，用户新建一个别的标签就筛不到了 */
+  function renderChips() {
+    var box = $('chipRow');
+    var tags = [];
+    cards.forEach(function (c) { if (tags.indexOf(c.tag) < 0) { tags.push(c.tag); } });
+
+    var html = '<span class="chip' + (tagFilter.length ? '' : ' active') +
+               '" data-tag="">Active sprint</span>';
+    tags.forEach(function (t) {
+      html += '<span class="chip' + (tagFilter.indexOf(t) >= 0 ? ' active' : '') +
+              '" data-tag="' + esc(t) + '">' + esc(t) + '</span>';
+    });
+    box.innerHTML = html;
+
+    Array.prototype.forEach.call(box.querySelectorAll('.chip'), function (el) {
+      el.addEventListener('click', function () {
+        var t = el.dataset.tag;
+        if (!t) { tagFilter = []; }
+        else {
+          var i = tagFilter.indexOf(t);
+          if (i >= 0) { tagFilter.splice(i, 1); } else { tagFilter.push(t); }
+        }
+        render();
+      });
+    });
+  }
+
+  /* ── 卡片菜单：移动 / 删除 ──────────────────────────────────────
+     不用拖拽 —— 手机上拖拽要长按、要防误触、还要处理滚动冲突。
+     点一下弹个菜单，点两下就移过去了，可靠得多。 */
+  var menuCard = null;
+  function openMenu(c) {
+    menuCard = c;
+    var order = COLS.map(function (x) { return x.id; });
+    var i = order.indexOf(c.col);
+    $('menuTitle').textContent = c.key ? c.key + ' · ' + c.title : c.title;
+    $('menuLeft').disabled = i <= 0;
+    $('menuRight').disabled = i < 0 || i >= order.length - 1;
+    $('menu').classList.add('show');
+  }
+  function closeMenu() { menuCard = null; $('menu').classList.remove('show'); }
+
+  function move(delta) {
+    if (!menuCard) { return; }
+    var order = COLS.map(function (x) { return x.id; });
+    var i = order.indexOf(menuCard.col);
+    var j = i + delta;
+    if (j < 0 || j >= order.length) { return; }
+    var c = menuCard;
+    store.set(c._id, { col: order[j] }).then(function () {
+      c.col = order[j];
+      closeMenu();
+      render();
+    });
+  }
+
+  function remove() {
+    if (!menuCard) { return; }
+    var c = menuCard;
+    store.del(c._id).then(function () {
+      cards = cards.filter(function (x) { return x._id !== c._id; });
+      closeMenu();
+      render();
+    });
+  }
+
+  /* ── 新建 ──────────────────────────────────────────────────────
+     用页面内的面板，不用 prompt() —— 见上面那段注释。 */
+  var newCol = 'backlog';
+  var newTag = 'Feature';
+
+  function pickTag(t) {
+    newTag = t;
+    Array.prototype.forEach.call($('nfTags').children, function (el) {
+      el.classList.toggle('on', el.textContent === t);
+    });
+  }
+
+  function openNew(col) {
+    newCol = col && col.person ? 'backlog' : (col && col.id) || 'backlog';
+    $('nfTitle').value = '';
+    $('nfPts').value = '3';
+    $('nfMsg').textContent = '';
+    $('nfTags').innerHTML = Object.keys(TAG_CLS).map(function (t) {
+      return '<span data-t="' + esc(t) + '">' + esc(t) + '</span>';
+    }).join('');
+    Array.prototype.forEach.call($('nfTags').children, function (el) {
+      el.addEventListener('click', function () { pickTag(el.dataset.t); });
+    });
+    pickTag('Feature');
+    $('menuBackdrop').classList.add('show');
+    $('newForm').classList.add('show');
+    setTimeout(function () { $('nfTitle').focus(); }, 50);
+  }
+
+  function closeNew() {
+    $('menuBackdrop').classList.remove('show');
+    $('newForm').classList.remove('show');
+  }
+
+  function submitNew() {
+    var title = $('nfTitle').value.trim();
+    if (!title) { $('nfMsg').textContent = '写点什么'; return; }
+    var pts = parseInt($('nfPts').value, 10);
+    if (isNaN(pts) || pts < 0) { pts = 0; }
+
+    var doc = {
+      col: newCol, tag: newTag, title: title, who: 'DP', pts: pts,
+      key: 'NW-' + (250 + Math.floor(Math.random() * 40))
+    };
+    store.add(doc).then(function (saved) {
+      cards.push(saved && saved._id ? saved : doc);
+      /* 新卡可能不在当前筛选里 —— 清掉筛选，否则用户会以为"没建成" */
+      tagFilter = []; keyword = ''; $('search').value = '';
+      closeNew();
+      render();
+    }).catch(function (e) {
+      $('nfMsg').textContent = '存不进去：' + e;
+    });
+  }
+
+  /* ── 启动 ── */
+  function init() {
+    $('search').addEventListener('input', function (e) {
+      keyword = e.target.value.trim().toLowerCase();
+      render();
+    });
+    $('btnNew').addEventListener('click', function () { openNew({ id: 'backlog' }); });
+    $('btnFilter').addEventListener('click', function () {
+      /* 原来这个按钮什么都不做。给它一个说得通的职责：清掉所有筛选 */
+      tagFilter = []; keyword = ''; $('search').value = '';
+      render();
+    });
+    $('btnGroup').addEventListener('click', function () {
+      groupBy = groupBy === 'status' ? 'person' : 'status';
+      $('btnGroup').classList.toggle('active', groupBy === 'person');
+      render();
+    });
+    $('btnSort').addEventListener('click', function () {
+      sortByPts = !sortByPts;
+      $('btnSort').classList.toggle('active', sortByPts);
+      render();
+    });
+    $('menuBackdrop').addEventListener('click', function () { closeMenu(); closeNew(); });
+    $('nfCancel').addEventListener('click', closeNew);
+    $('nfOk').addEventListener('click', submitNew);
+    $('nfTitle').addEventListener('keydown', function (e) { if (e.key === 'Enter') { submitNew(); } });
+    $('menuLeft').addEventListener('click', function () { move(-1); });
+    $('menuRight').addEventListener('click', function () { move(1); });
+    $('menuDel').addEventListener('click', remove);
+
+    store.all().then(function (list) {
+      if (list && list.length) {
+        cards = list;
+        render();
+        return;
+      }
+      /* 空库：铺种子。一条条 insert 而不是批量 —— 桥接只认单条 */
+      var chain = Promise.resolve();
+      SEED.forEach(function (d) {
+        chain = chain.then(function () { return store.add(d); });
+      });
+      chain.then(function () {
+        return store.all();
+      }).then(function (all) {
+        cards = all && all.length ? all : SEED;
+        render();
+      }).catch(function () {
+        cards = SEED;    // 存储出问题时至少能看能点，只是不持久
+        render();
+      });
+    }).catch(function () {
+      cards = SEED;
+      render();
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+
+</script>
 </body>
 </html>
