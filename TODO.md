@@ -372,6 +372,62 @@ entities —— 分享面板的 want 里没有 entities，所以我写的
 
 ---
 
+## 一之三、模板进奁（html-anything）
+
+`github.com/nexu-io/html-anything`，**Apache-2.0**，75 个 skill 模板。
+每个模板自带 `example.html` —— 预渲染，不需要 Agent。
+
+### 关键事实：只有 38/75 是自包含的
+
+另外 37 个（包括 `doc-kami-parchment`、`deck-swiss-international`）引用了：
+
+```html
+<script src="https://cdn.tailwindcss.com">
+<link href="https://fonts.googleapis.com/css2?...">
+```
+
+**这两个域会被 CSP 挡掉**（`script-src` / `style-src` 都不含 `https:`，
+和真版 Capsule 对齐）。已真机验证，见 `NOTES.md` 四之六。
+
+**所以那 37 个必须先 monolith 离线化才能进奁 —— 硬要求，不是优化建议。**
+反过来说，这也说明"自包含"是 `.capsule` 应用的一条隐含约束，
+以后自己写模板时要知道。
+
+### `tools/pack-capsule.mjs`
+
+电脑端把 HTML 打成 `.capsule`（Node 内置 `node:sqlite`，不依赖任何东西）。
+直接吃 skill 目录，名字从 `SKILL.md` 的 frontmatter 读：
+
+```bash
+node tools/pack-capsule.mjs <skill目录>... -o <输出目录>
+```
+
+产物用 `sqlite3` 验过：`integrity_check` 全 ok、schema 与真实 `.capsule`
+对象一致（差别仅缩进）。和 `CapsuleExporter` 是同一套 schema。
+
+### 已进随包样品、真机验证过
+
+| 模板 | 中文名 | 真机结果 |
+|---|---|---|
+| `meeting-notes` | 会议纪要 | ✅ 内边距、字号、头像圆片、勾选全对 |
+| `invoice` | 可打印发票 | 已导入，未逐个看 |
+| `kanban-board` | 看板 / Kanban | 已导入，未逐个看 |
+| `doc-kami-parchment` | Kami 羊皮纸文档 | 故意留的 CSP 对照样本 |
+
+挑的原则是**自包含 + 窄屏友好**。刻意避开大部分 slides 模板 ——
+它们是按桌面投屏设计的（`deck-presenter-mode` 还是方向键导航），
+手机上栅格会崩。这条判断需要逐个看才能确认。
+
+### 下一步
+
+- 把另外 35 个自包含模板也转过来（一条命令的事）
+- 那 37 个走 monolith 离线化 —— **要先在电脑上验一遍断网打开样式不崩**
+- 「方式二」：给模板加占位符（`{{title}}` / `{{content}}`），
+  在奁里做"选模板 → 填内容 → 生成新应用"。**HTML 转义别忘了**，
+  用户输入里的 `<` `>` 会破坏结构
+
+---
+
 ## 二、其余待办
 
 ### 坚果云 WebDAV

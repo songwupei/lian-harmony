@@ -728,6 +728,59 @@ shadcn 的命名自己写的，10678 字节、50 条规则。
 
 ---
 
+## 四之六、CSP 是真的在执行（已真机验证）
+
+`.capsule` 应用是单文件 HTML，业务代码内联 —— 所以 `script-src` 必须放开
+`'unsafe-inline'` 和 `'unsafe-eval'`。放开这两条之后，脚本层面就没有隔离
+可言了，**CSP 是唯一还能限制"这个页面能连到哪、能嵌什么"的东西**。
+
+容器的做法：入口文档的 `WebResourceResponse` 带上 `Content-Security-Policy`
+响应头，策略由已授予的权限拼出来（`web/Csp.ets`）。
+
+### 验证方式：拿一个**依赖外链**的页面去撞
+
+html-anything 的 `doc-kami-parchment` 模板引用了 `cdn.tailwindcss.com` 和
+Google Fonts。打进奁打开，ArkWeb 的 console 直接给出：
+
+```
+Loading the script 'https://cdn.tailwindcss.com/' violates the following
+Content Security Policy directive: "script-src 'self' 'unsafe-inline' 'unsafe-eval'".
+The action has been blocked.
+
+Loading the stylesheet 'https://fonts.googleapis.com/css2?...' violates the
+following Content Security Policy directive: "style-src 'self' 'unsafe-inline'".
+The action has been blocked.
+```
+
+渲染对照（本地 chromium vs 奁）：
+
+| | 本地（外链可加载） | 奁（被拦） |
+|---|---|---|
+| 背景 | 暖羊皮纸 | **一样** ← 内联 `<style>` 生效 |
+| 字体 | Source Serif Pro | fallback 手写体 |
+| 排版 | 栅格 + 发丝线 | 松散流式 |
+
+**差别正好是"内联的留下、外链的没了"。**
+
+### 这一条同时证明了四件事
+
+1. **ArkWeb 认 `onInterceptRequest` 里设的响应头** —— 不是所有平台都认，
+   不验的话整个权限模型可能建在一个不生效的机制上
+2. **CSP 真的在执行**，不是装饰
+3. **权限有约束力**：`network` 关掉 → `connect-src 'none'` → 真的断网。
+   授权界面上那个开关因此不是摆设
+4. **html-anything 里 37/75 个模板必须先 monolith 离线化** —— 硬要求，
+   不是优化建议。`script-src` / `style-src` 都不含 `https:`，
+   这是**故意**的（和真版 Capsule 对齐）：`.capsule` 应用应当自包含
+
+### 默认值：显式拒绝才算拒绝
+
+见 `Permissions.grantedSync` 的注释。已装应用权限表里一行都没有，
+默认拒绝会让它们**升级后突然断网** —— "以前好好的，更新完就打不开"
+是最难查的一类回归。要收紧只改那一个函数，但必须同时做迁移。
+
+---
+
 ## 五、两代应用模型
 
 `电梯小司机.capsule` 揭示了一件文档里没写的事：**现有应用不用 `window.capsule`**。
