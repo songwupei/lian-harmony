@@ -1,5 +1,5 @@
 import { router } from '@kit.ArkUI';
-import { bundleManager, common } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Lacquer } from '../components/Tokens';
@@ -7,6 +7,7 @@ import { LianHost } from '../services/LianHost';
 import { Theme, THEME_AUTO, THEME_LIGHT, THEME_DARK } from '../services/Theme';
 import { openUrl, PRIVACY_URL } from '../services/Links';
 import { SUPPORTED_API_VERSION } from '../web/ShimInjector';
+import { buildInfo, BuildInfo } from '../services/BuildInfo';
 
 const TAG: string = 'Settings';
 
@@ -34,6 +35,8 @@ const TAG: string = 'Settings';
 struct Settings {
   @State versionName: string = '';
   @State versionCode: number = 0;
+  /** 这次构建是什么时候、哪个提交做的 —— 开发期用来分辨设备上装的是哪一版 */
+  @State buildStamp: string = '';
   /** 容器支持的 capsule API 版本。垫片那边是同一个常量。 */
   readonly apiVersion: number = SUPPORTED_API_VERSION;
   @State appCount: number = 0;
@@ -49,15 +52,13 @@ struct Settings {
   }
 
   private readVersion(): void {
-    try {
-      const info: bundleManager.BundleInfo = bundleManager.getBundleInfoForSelfSync(
-        bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
-      this.versionName = info.versionName;
-      this.versionCode = info.versionCode;
-    } catch (err) {
-      hilog.warn(0x0000, TAG, '读版本失败: %{public}s',
-        JSON.stringify(err as BusinessError));
-    }
+    const info: BuildInfo = buildInfo();
+    this.versionName = info.versionName;
+    this.versionCode = info.versionCode;
+    // 提交号并进同一行。它只在"构建戳对上了但代码看着不对"时才需要看 ——
+    // 那种时候需要判断工作区是不是脏的，`+` 后缀就是标这个的
+    this.buildStamp = (info.commit.length > 0 && info.commit !== 'nogit')
+      ? `${info.stamp} · ${info.commit}` : info.stamp;
   }
 
   /** 面板外观。四节共用。 */
@@ -206,15 +207,90 @@ struct Settings {
           }
           .panelStyle()
 
-          // ── 关于 ──
+          /*
+           * ── 关于 ──
+           *
+           * 「开源组件」原来是单独一节，只有两行，占一节太碎。并进来了 ——
+           * 它们回答的本来就是同一个问题："这个应用里有什么、是哪来的"。
+           */
           this.sectionTitle('关于')
           Column() {
             this.infoRow('版本', this.versionName.length > 0
               ? `${this.versionName}（${this.versionCode}）` : '—')
             Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+            /*
+             * 「构建」这一行是**开发期用来分辨构建**的，不是给用户看的信息。
+             * 版本号只在发版时变，而一个下午能装十几次 —— 真机上行为不对时，
+             * 你分不清是"新代码有问题"还是"装的是上一版"。
+             * 发布版稳定之后可以拿掉。
+             */
+            this.infoRow('构建', this.buildStamp.length > 0 ? this.buildStamp : '—')
+            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
             this.infoRow('容器 API', `v${this.apiVersion}`)
             Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
             this.infoRow('已装应用', `${this.appCount} 件`)
+            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+            // 第三方组件。**不写版本号** —— 理由见 README/listing：
+            // bento 是运行时按文档下载的，容器报不出一个固定版本；写一个
+            // 猜的号码比不写更糟，那是把版权声明变成了不实陈述
+            this.infoRow('bento', '应用运行时 · 随文档分发')
+            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+            this.infoRow('html-anything', '排版模板 · Apache-2.0')
+            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+            /*
+             * design-system.css **确实在这个包里**（`rawfile/v1/`，约 22KB），
+             * 而它不是开源的 —— 是从 Capsule 桌面版安装包里提取的样式变量。
+             *
+             * 之所以必须列出来：应用内不声明，用户和审核就无从知道这个包里
+             * 含有别人的资源。这一行不加"版本号"（本来就不知道），也不写
+             * "开源"（它不是）—— 只说明**它是什么、从哪来**。
+             */
+            this.infoRow('design-system', '来自 Capsule · 非开源')
+            this.paragraph('奁里的应用按 design-system 这套样式变量编写，所以它随容器一起分发。' +
+              '它提取自 Capsule 桌面版，不是开源组件 —— 列在这里是为了说明来源。')
+          }
+          .panelStyle()
+
+          /*
+           * ── 网盘同步 ──
+           *
+           * 这里的入口是**同步设置页**（pages/SyncPage）：填服务器和账号、
+           * 测连接、立即同步、看上次结果、回滚到历史版本。
+           *
+           * 全链路诊断（pages/DavProbe）不在这条路上，它挂在同步页底部 ——
+           * 那是开发期用来证伪传输层假设的（非标准方法发不发得出去、条件写
+           * 失败是不是真的返回 412），不是给用户日常用的。
+           */
+          this.sectionTitle('网盘同步')
+          Column() {
+            /*
+             * **能点的那个放最前面。**
+             *
+             * 初版把「尚未发布」写在第一行，结果整节看起来像个占位符 ——
+             * 入口被埋在一段说明下面，用户根本找不到。先说这一节能做什么，
+             * "还没发布"是补充信息，不是标题。
+             */
+            Row() {
+              Text('同步设置')
+                .fontSize(Lacquer.SIZE_BODY)
+                .fontColor(Lacquer.GILT)
+                .layoutWeight(1)
+              Text('›')
+                .fontSize(18)
+                .fontColor(Lacquer.INK_FAINT)
+            }
+            .width('100%')
+            .padding({ top: 12, bottom: 12 })
+            .onClick(() => {
+              router.pushUrl({ url: 'pages/SyncPage' }).catch((err: BusinessError) => {
+                hilog.error(0x0000, TAG, '打开同步设置失败: %{public}s', JSON.stringify(err));
+              });
+            })
+            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+              .margin({ top: 4, bottom: 4 })
+            this.paragraph('填服务器和账号，测连接。配好之后「立即同步」会把应用本体、' +
+              '数据和图片传到你自己的网盘 —— 换台设备装回来就行。' +
+              '没配就没有这回事。')
           }
           .panelStyle()
 
@@ -223,13 +299,26 @@ struct Settings {
           Column() {
             this.paragraph('奁不收集任何个人信息。')
             this.paragraph('· 你导入的文件（.capsule / .bento.html）以及它们的全部数据，' +
-              '只存在这台设备上，不会上传到任何服务器。\n\n' +
+              '只存在这台设备上 —— 不会上传到任何属于奁的服务器（奁根本没有）。\n\n' +
               '· 应用运行时的数据（文档、资产、设置）落在应用自己的私有目录里，' +
               '别的应用读不到。\n\n' +
               '· 奁本身不主动联网。')
-            this.paragraph('只有两处会联网，而且都由你主动触发：\n\n' +
-              '·「更新 bento 运行时」会从 bento.page 下载最新运行时。\n\n' +
-              '· 坚果云同步（尚未发布）会把数据上传到你自己配置的 WebDAV 服务器。')
+            /*
+             * ⚠️ **这段必须跟着实现走，改代码就要回来改它。**
+             *
+             * 原文写的是"两处会联网，而且**都由你主动触发**"—— 加了自动同步
+             * 之后这句话就不成立了。一份和实现不符的隐私政策比没有更糟：
+             * 它是给用户和审核看的，而它说的不是真的。
+             */
+            /*
+             * ⚠️ 这段是**纯文本**，`paragraph()` 不做 markdown —— 写 `**粗体**`
+             * 会连同星号一起显示出来。要强调就用「」。
+             */
+            this.paragraph('联网只发生在两处：\n\n' +
+              '·「更新 bento 运行时」从 bento.page 下载运行时 —— 你点了才下载。\n\n' +
+              '·「网盘同步」把数据上传到你自己配置的 WebDAV 服务器（坚果云等）。' +
+              '配好之后，打开奁时会自动拉一次（距上次超过十分钟才做），' +
+              '设置页里也有「立即同步」。这一项你没配就不会发生。')
             this.paragraph('每个应用的联网能力可以在「长按应用 → 权限」里单独关掉。' +
               '关掉之后它在系统层面就发不出请求 —— 不是「建议它别连」，' +
               '是浏览器直接拦住。')
@@ -259,15 +348,6 @@ struct Settings {
               openUrl(this.getUIContext().getHostContext() as common.UIAbilityContext,
                 PRIVACY_URL);
             })
-          }
-          .panelStyle()
-
-          // ── 开源 ──
-          this.sectionTitle('开源组件')
-          Column() {
-            this.infoRow('bento', '应用运行时（随文档分发）')
-            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
-            this.infoRow('html-anything', '排版模板 · Apache-2.0')
           }
           .panelStyle()
 

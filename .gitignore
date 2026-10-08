@@ -17,6 +17,14 @@ oh_modules/
 # 而且代码里没有任何地方 import 它。
 BuildProfile.ets
 
+# 构建戳。和 BuildProfile.ets 同一个道理：每次构建都会被
+# `tools/build-and-sign.sh` 覆盖成新的时间戳，跟踪它等于工作区永远是脏的。
+#
+# **代价是：用别的入口构建（DevEco）会缺这个文件、编译不过。** 这个工程是
+# 纯 CLI 的，构建一律走那个脚本。真要换入口，就在脚本里把它生成到别处
+# 或者改成构建期常量。
+BuildStamp.ets
+
 # 签名材料 —— 绝不能进版本库
 # 私钥泄露等于任何人都能伪造这个应用（ARCHITECTURE.md §6.1）
 #
@@ -30,6 +38,13 @@ signature/*
 *.csr
 password.txt
 keystore/
+
+# 网盘凭据。放在工程根目录里方便真机测试时手抄，**但它不是工程的一部分**。
+#
+# 实测踩过：文件名不在规则里时 `git status` 会把它列成 `?? Nutstore.txt`，
+# 于是一次 `git add -A` 就把 WebDAV 应用密码带进版本库了 —— 而 .gitignore
+# 是**提交那一刻**唯一挡得住它的东西，事后从历史里删要重写整条链。
+Nutstore.txt
 
 # 设计系统 —— 不是本项目的代码，是别人产品的一部分
 #

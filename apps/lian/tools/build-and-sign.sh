@@ -75,7 +75,50 @@ case "$MODE" in
     ;;
 esac
 
+# 构建戳：生成一个源文件，让「设置 → 关于」能显示"这是哪一次构建"。
+#
+# ## 为什么不用 BundleInfo.updateTime
+#
+# 2026-10-08 真机实测：它返回的值比当前时间**晚 58 天**（设备上是
+# 1796425260，当时的真实值是 1791423484）。不是单位问题 —— 单位搞错会差
+# 1000 倍，而这是差 58 天。SDK 的注释只有一句 "Indicates the hap update time"，
+# 连单位都没写，没法判断它想表达什么，也就不该把功能建在它上面。
+#
+# ## 为什么要这个东西
+#
+# 版本号只在发版时变，而开发期一个下午能装十几次。真机上行为不对的时候，
+# 分不清是"新代码有问题"还是"装的是上一版"，两边都是白花时间。
+#
+# 这个戳完全由构建决定，不依赖任何系统接口 —— 构建一次变一次，一定能对上。
+#
+# ## 生成的文件不进版本库
+#
+# 每次构建都会覆盖它，跟踪的话工作区永远是脏的（和 BuildProfile.ets 同一个
+# 问题，见 .gitignore 里那段）。**所以它必须由这个脚本生成** —— 用 DevEco
+# 之类的别的入口构建会缺文件、编译失败。这个工程是纯 CLI 的，没关系。
+write_build_stamp() {
+  local stamp commit
+  stamp="$(date '+%Y-%m-%d %H:%M')"
+  commit="$(git rev-parse --short HEAD 2>/dev/null || echo 'nogit')"
+  # 工作区脏的时候标出来 —— 不然"构建戳对上了但代码不是那次提交的"会误导人
+  if ! git diff --quiet 2>/dev/null; then
+    commit="${commit}+"
+  fi
+  cat > entry/src/main/ets/services/BuildStamp.ets <<EOF
+/**
+ * 构建戳。**由 tools/build-and-sign.sh 生成，每次构建都会覆盖 —— 不要手改。**
+ *
+ * 生成它的理由写在那个脚本里：BundleInfo.updateTime 在真机上返回的值不可信，
+ * 而版本号只在发版时变，开发期分不清设备上装的是哪一次构建。
+ */
+export const BUILD_STAMP: string = '${stamp}';
+export const BUILD_COMMIT: string = '${commit}';
+EOF
+  echo "==> 构建戳：$stamp  ${commit}"
+}
+
 build() {
+  write_build_stamp
   echo "==> 编译（$MODE）"
   hvigorw assembleHap "${BUILD_ARGS[@]}"
 }
