@@ -90,7 +90,22 @@ function readSkillMeta(skillDir) {
   };
 }
 
-function packOne(htmlPath, id, name, description, outPath) {
+/**
+ * 从扩展名推 MIME。表里 mime_type 是 NOT NULL，所以推不出来时给一个通用的 ——
+ * **不能空着**，导入器会按它决定 `lian://` 路由怎么解。
+ */
+function mimeOf(name) {
+  const ext = name.toLowerCase().split('.').pop();
+  const map = {
+    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+    gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+    avif: 'image/avif', pdf: 'application/pdf'
+  };
+  return map[ext] || 'application/octet-stream';
+}
+
+function packOne(htmlPath, id, name, description, outPath, assets = [], seed = null,
+                 version = '1.0.0') {
   const html = readFileSync(htmlPath, 'utf8');
   if (!html.trim()) throw new Error(`${htmlPath} 是空的`);
 
@@ -108,7 +123,14 @@ function packOne(htmlPath, id, name, description, outPath) {
     // ---- app_meta ----
     const meta = db.prepare('INSERT INTO app_meta (key, value) VALUES (?, ?)');
     meta.run('app_name', name);
-    meta.run('app_version', '1.0.0');
+    /*
+     * **改内容就要改版本号。**
+     *
+     * 同步引擎对齐应用本体时先比 `version`：相同就认为内容相同、谁也不用动
+     * （见 SyncEngine.syncCode）。版本号不变而内容变了的话，云端那份永远
+     * 更新不了 —— 而且两台设备会各自以为自己是对的。
+     */
+    meta.run('app_version', version);
     meta.run('schema_version', SCHEMA_VERSION);
     meta.run('ui_version', '1');
     db.exec(`INSERT INTO app_meta (key, value)
@@ -116,6 +138,41 @@ function packOne(htmlPath, id, name, description, outPath) {
 
     // ---- app_ui ----
     db.prepare('INSERT INTO app_ui (version, html, is_active) VALUES (1, ?, 1)').run(html);
+
+    /*
+     * ---- app_assets ----
+     *
+     * 随应用一起分发的图片之类。**BLOB 直接进库**，不是外部路径 ——
+     * `.capsule` 是自包含的单文件，引用外部路径等于导进去就断。
+     *
+     * `filename` 有 UNIQUE 约束，重名会在建库时报错。这比默默覆盖好：
+     * 两个不同内容用同一个名字，多半是打包命令写错了。
+     */
+    if (assets.length > 0) {
+      const ins = db.prepare(
+        'INSERT INTO app_assets (filename, mime_type, data, size_bytes) VALUES (?, ?, ?, ?)');
+      for (const a of assets) {
+        const buf = readFileSync(a);
+        if (buf.length === 0) throw new Error(`资产是空文件：${a}`);
+        ins.run(basename(a), mimeOf(a), buf, buf.length);
+      }
+    }
+
+    /*
+     * ---- doc_storage ----
+     *
+     * 应用**导入时就带着的那份存档**。`CapsuleImporter` 只在应用第一次出现时
+     * 把它灌进 localStorage —— 之后归应用自己管，重导不会覆盖用户改过的数据。
+     *
+     * 这就是 `.capsule` 和普通 `.html` 最大的区别：**导进来就是能用的状态**，
+     * 不用自己先录一遍数据。
+     */
+    if (seed && Object.keys(seed).length > 0) {
+      const ins = db.prepare('INSERT INTO doc_storage (key, value) VALUES (?, ?)');
+      for (const [k, v] of Object.entries(seed)) {
+        ins.run(k, typeof v === 'string' ? v : JSON.stringify(v));
+      }
+    }
 
     // ---- 权限 ----
     // 不给任何声明。`app_permissions` 是**应用声明它要什么**的地方，
@@ -133,7 +190,7 @@ function packOne(htmlPath, id, name, description, outPath) {
   if (size <= htmlBytes) {
     throw new Error(`打包结果不完整：文件 ${size} 字节，装不下 ${htmlBytes} 字节的内容`);
   }
-  return { size, htmlBytes, id };
+  return { size, htmlBytes, id, assets: assets.length, seed: seed ? Object.keys(seed).length : 0 };
 }
 
 // ---------------------------------------------------------------- CLI
@@ -149,7 +206,7 @@ const flag = (n) => {
  * 只排除前者的话 `-o /tmp/out` 里的 `/tmp/out` 会被当成输入路径，
  * 于是"批量输出到目录"这个用法会报 EISDIR。
  */
-const VALUE_FLAGS = ['-o', '--id', '--name'];
+const VALUE_FLAGS = ['-o', '--id', '--name', '--asset', '--seed', '--version'];
 const inputs = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -165,7 +222,10 @@ for (let i = 0; i < args.length; i++) {
 
 if (inputs.length === 0) {
   console.error(`用法:
-  pack-capsule.mjs <example.html> --id <appId> --name "<名字>" [-o 输出.capsule]
+  pack-capsule.mjs <example.html> --id <appId> --name "<名字>" \
+                    [--version 1.0.1] \
+                    [--asset 图1.png --asset 图2.jpg ...] \
+                    [--seed 预置数据.json] [-o 输出.capsule]
   pack-capsule.mjs <skill目录>...
   pack-capsule.mjs <skill目录>... -o <输出目录>
 
@@ -174,9 +234,27 @@ skill 目录指 html-anything 的 src/lib/templates/skills/<名字>/，
   process.exit(1);
 }
 
+/* `--asset` 可以给多次 —— 每次一张图。`flag()` 只取第一个，所以单独收 */
+const assetPaths = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--asset' && i + 1 < args.length) {
+    assetPaths.push(resolve(args[i + 1]));
+  }
+}
+
+/*
+ * `--seed <file.json>`：预置的 localStorage 存档。
+ * 值给对象/数组的话会 JSON.stringify —— 应用那边读到的仍是字符串，
+ * 和它自己 `localStorage.setItem(k, JSON.stringify(x))` 存进去的一样。
+ */
+const seedArg = flag('--seed');
+const seed = seedArg ? JSON.parse(readFileSync(resolve(seedArg), 'utf8')) : null;
+
 const outArg = flag('-o');
 const explicitId = flag('--id');
 const explicitName = flag('--name');
+/* 换了内容就得给个新版本号 —— 同步引擎靠它判断应用本体有没有变（见 packOne） */
+const version = flag('--version') || '1.0.0';
 const batch = inputs.length > 1 || (!explicitId && inputs[0] && existsSync(join(inputs[0], 'SKILL.md')));
 
 const jobs = [];
@@ -212,8 +290,9 @@ for (const job of jobs) {
   try {
     const dir = dirname(job.out);
     if (dir && !existsSync(dir)) mkdirSync(dir, { recursive: true });
-    const r = packOne(job.htmlPath, job.id, job.name, job.description, job.out);
-    console.log(`✓ ${job.out}  ${job.name}  ${r.size} 字节（HTML ${r.htmlBytes}）`);
+    const r = packOne(job.htmlPath, job.id, job.name, job.description, job.out, assetPaths, seed,
+      version);
+    console.log(`✓ ${job.out}  ${job.name}  ${r.size} 字节（HTML ${r.htmlBytes}${r.assets ? `，资产 ${r.assets} 张` : ''}${r.seed ? `，存档 ${r.seed} 键` : ''}）`);
     ok++;
   } catch (err) {
     console.error(`✗ ${job.htmlPath}: ${err.message}`);

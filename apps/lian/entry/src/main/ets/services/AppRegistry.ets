@@ -42,6 +42,16 @@ export interface AppManifest {
   format: AppFormat;
   /** 导入时间，ISO 8601。内置应用没有。 */
   importedAt: string;
+  /**
+   * 应用**本体内容**的指纹（`index.html` 的哈希，见 CodeIdentity.ts）。
+   *
+   * **判断"这份代码变没变"要用它，不要用 `version`**：版本号是作者声明的，
+   * 而且三个导入器写的是常量 `1.0.0`，永远不变。同步曾经只看版本号，
+   * 后果是应用第一次上传之后代码再也不会更新。
+   *
+   * 老的应用目录没有这个字段 → 空串。内置应用也没有（它们不参与本体同步）。
+   */
+  contentHash: string;
 }
 
 /** 徽章上显示的文字。 */
@@ -119,7 +129,8 @@ function fallbackManifest(appId: string): AppManifest {
     entry: 'index.html',
     description: '',
     format: AppFormat.BUILTIN,
-    importedAt: ''
+    importedAt: '',
+    contentHash: ''
   };
 }
 
@@ -328,7 +339,9 @@ export class AppRegistry {
         entry: typeof entry === 'string' ? entry as string : base.entry,
         description: typeof o['description'] === 'string' ? o['description'] as string : '',
         format: parseFormat(o['format']),
-        importedAt: typeof o['importedAt'] === 'string' ? o['importedAt'] as string : ''
+        importedAt: typeof o['importedAt'] === 'string' ? o['importedAt'] as string : '',
+        // 老目录没有这个字段 → 空串，同步那边会退回老判断
+        contentHash: typeof o['contentHash'] === 'string' ? o['contentHash'] as string : ''
       };
     } catch (err) {
       hilog.error(0x0000, TAG, 'manifest 解析失败 %{public}s: %{public}s',

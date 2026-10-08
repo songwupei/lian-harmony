@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>相册 · .capsule 示例</title>
+<!--
+  相册 —— 演示 `.capsule` 格式的独有能力：**导入即带内容**。
+
+  这个 .capsule 里有三样东西，导入之后全都在了：
+
+    app_ui       这个界面本身
+    doc_storage  六张图的标题和说明（预置的"存档"）
+    app_assets   六张图（BLOB，直接打进包里）
+
+  对比一下 `.html` 格式：那个导进来是个空壳，数据要你自己录。
+  `.capsule` 能带着一整套初始内容 —— 教程、模板、样例书，都行。
+
+  图片走 `capsule.assets.list()` 拿，每项带一个 `lian://asset/<id>` 的地址，
+  直接当 `<img src>`。文字走 localStorage —— 它由容器托管在应用私有目录里,
+  卸载前一直在，也会跟着同步走。
+-->
+<style>
+  :root {
+    --ground: #14110e; --surface: #1c1917; --hairline: #2e2823;
+    --ink: #e8e2d8; --muted: #8b8378; --gold: #f0b429;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    background: var(--ground); color: var(--ink);
+    font-family: "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body { padding: 22px 18px 40px; min-height: 100vh; }
+
+  h1 { font-size: 21px; font-weight: 500; letter-spacing: 1px; }
+  .sub { color: var(--muted); font-size: 12.5px; margin-top: 6px; line-height: 1.7; }
+  .sub b { color: var(--gold); font-weight: 400; }
+
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 18px; }
+  @media (min-width: 620px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+  @media (min-width: 900px) { .grid { grid-template-columns: repeat(4, 1fr); } }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 14px; overflow: hidden; cursor: pointer;
+    transition: transform .12s ease, border-color .12s ease;
+  }
+  .card:active { transform: scale(.97); border-color: var(--gold); }
+  .card .ph { aspect-ratio: 1; display: block; width: 100%; object-fit: cover; }
+  .card .cap { padding: 9px 11px 11px; }
+  .card .cap b { display: block; font-size: 13px; font-weight: 400; color: var(--ink); }
+  .card .cap span { display: block; font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+  .seeded {
+    margin-top: 18px; padding: 15px 16px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 14px; font-size: 13px; line-height: 1.85; color: var(--ink);
+  }
+  .seeded p { margin: 0; }
+  .tags { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 11px; }
+  .tags span {
+    font-size: 11.5px; color: var(--gold);
+    border: 1px solid rgba(240,180,41,.32); border-radius: 999px; padding: 3px 11px;
+  }
+  .note {
+    margin-top: 22px; padding: 15px 16px;
+    border: 1px solid var(--hairline); border-radius: 14px;
+    color: var(--muted); font-size: 12.5px; line-height: 1.85;
+  }
+  .note b { color: var(--ink); font-weight: 400; }
+  .note code { color: var(--gold); font-size: 11.5px; }
+
+  #viewer {
+    position: fixed; inset: 0; z-index: 10; background: rgba(10, 8, 6, .96);
+    display: none; align-items: center; justify-content: center; flex-direction: column; padding: 20px;
+  }
+  #viewer.show { display: flex; }
+  #viewer img { max-width: 100%; max-height: 74vh; object-fit: contain; border-radius: 8px; }
+  #viewer .vt { color: var(--ink); font-size: 16px; margin-top: 16px; }
+  #viewer .vs { color: var(--muted); font-size: 12px; margin-top: 6px; text-align: center; max-width: 78vw; line-height: 1.7; }
+  #viewer .close {
+    margin-top: 18px; padding: 9px 26px; border: 1px solid var(--hairline);
+    border-radius: 999px; color: var(--ink); font-size: 14px; cursor: pointer;
+  }
+  #viewer .close:active { border-color: var(--gold); color: var(--gold); }
+</style>
+</head>
+<body>
+  <h1>相册</h1>
+  <div class="sub" id="sub">正在读取…</div>
+  <div id="content"></div>
+
+  <div class="note">
+    <b>这些图和文字是导入时就带进来的。</b><br>
+    图片打在 <code>.capsule</code> 里（<code>app_assets</code> 表），标题存在预置的存档里
+    （<code>doc_storage</code>）。这就是这种格式和普通 <code>.html</code> 的区别 ——
+    那个导进来是个空壳，数据要自己录。
+  </div>
+
+  <div id="viewer">
+    <img id="vi" alt="">
+    <div class="vt" id="vt"></div>
+    <div class="vs" id="vs"></div>
+    <div class="close" id="vc">关闭</div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+
+  /*
+   * 预置的存档。键名要和打包时的 `--seed` 对上（见 tools/demo-seed.json）。
+   *
+   * 这里刻意**不做"每张图配一段说明"** —— 容器的 `assets` API 没有把
+   * `app_assets.filename` 暴露出来（只给 id / url / mime / bytes），
+   * 所以应用没法把接口给回来的资产和打包时的文件名对上。
+   * 与其在两边各写一份哈希去凑，不如让预置数据讲另一件事。
+   */
+  function seeded(key, fallback) {
+    try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; }
+  }
+  var intro = seeded('gallery.intro', '');
+  var tags = [];
+  try { tags = JSON.parse(seeded('gallery.tags', '[]')) || []; } catch (e) { tags = []; }
+
+  var hasCapsule = !!(window.capsule && window.capsule.assets);
+  var content = document.getElementById('content');
+  var sub = document.getElementById('sub');
+  var viewer = document.getElementById('viewer');
+
+  function kb(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
+
+  function close() { viewer.classList.remove('show'); document.getElementById('vi').src = ''; }
+
+  function render(list) {
+    var total = 0;
+    list.forEach(function (a) { total += (a.bytes || 0); });
+
+    sub.innerHTML = list.length + ' 张 · ' + kb(total) +
+      '　<b>图片打包在这个 .capsule 里</b>';
+
+    // 预置的说明和标签 —— 这一段是导入时从 doc_storage 灌进来的，
+    // 不是这个 HTML 里写死的
+    if (intro || tags.length) {
+      var box = document.createElement('div');
+      box.className = 'seeded';
+      box.innerHTML = (intro ? '<p>' + intro + '</p>' : '') +
+        (tags.length ? '<div class="tags">' + tags.map(function (t) {
+          return '<span>' + t + '</span>'; }).join('') + '</div>' : '');
+      content.appendChild(box);
+    }
+
+    var grid = document.createElement('div');
+    grid.className = 'grid';
+    list.forEach(function (a) {
+      var card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML =
+        '<img class="ph" src="' + a.url + '" alt="" loading="lazy">' +
+        '<div class="cap"><b>' + (a.mime || '').replace('image/', '').toUpperCase() +
+        '</b><span>' + kb(a.bytes || 0) + '</span></div>';
+      card.addEventListener('click', function () {
+        document.getElementById('vi').src = a.url;
+        document.getElementById('vt').textContent = a.id;
+        document.getElementById('vs').textContent =
+          (a.mime || '') + '　' + kb(a.bytes || 0) + '　' + a.url;
+        viewer.classList.add('show');
+      });
+      grid.appendChild(card);
+    });
+    content.innerHTML = '';
+    content.appendChild(grid);
+  }
+
+  document.getElementById('vc').addEventListener('click', close);
+  viewer.addEventListener('click', function (e) { if (e.target === viewer) close(); });
+
+  if (!hasCapsule) {
+    sub.textContent = '浏览器模式';
+    content.innerHTML = '<div class="note">这个文件在浏览器里打开时没有 ' +
+      '<code>window.capsule</code>，读不到图片。<b>拖进奁里</b>才是个应用。</div>';
+    return;
+  }
+
+  window.capsule.assets.list({})
+    .then(render)
+    .catch(function (err) {
+      sub.textContent = '读图片失败';
+      content.innerHTML = '<div class="note">' + String(err && err.message || err) + '</div>';
+    });
+})();
+</script>
+</body>
+</html>

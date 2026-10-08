@@ -75,7 +75,8 @@ export class LianHost {
     // MetaApi 要 registry —— 它承载的 meta.injectUi 会把界面写回应用目录，
     // 所以必须在 appRegistry 之后构造
     this.meta = new MetaApi(context, this.appRegistry, this.perms);
-    this.importer = new CapsuleImporter(context, this.appRegistry, this.localStore);
+    this.importer = new CapsuleImporter(context, this.appRegistry, this.localStore,
+      this.rdb, this.writeBatcher);
     this.bento = new BentoImporter(context, this.appRegistry);
     this.html = new HtmlImporter(context, this.appRegistry);
     this.opener = new FileOpener(context, this.importer, this.bento, this.html);
@@ -93,6 +94,13 @@ export class LianHost {
       const bentos: ImportOutcome[] = await this.bento.importPending();
       for (let i = 0; i < bentos.length; i++) {
         hilog.info(0x0000, TAG, '导入 .bento.html: %{public}s', bentos[i].message);
+      }
+      // 三个导入器在这一步是同等的 —— 之前漏了 html 这一路，症状是
+      // 随手记这个示例只在用户手点「扫描 import/ 目录」之后才出现。
+      // isPlainHtml() 会排掉 .bento.html，所以这里不会和上面那条重复导。
+      const htmls: ImportOutcome[] = await this.html.importPending();
+      for (let i = 0; i < htmls.length; i++) {
+        hilog.info(0x0000, TAG, '导入 .html: %{public}s', htmls[i].message);
       }
     } catch (err) {
       hilog.error(0x0000, TAG, '自动导入失败: %{public}s', JSON.stringify(err));

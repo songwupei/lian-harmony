@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>相册 · Capsule 示例</title>
+<!--
+  相册 —— 随 .capsule 一起分发的图片示例。
+
+  ## 这个样例在演示什么
+
+  **图片是打包在 .capsule 里的**（`app_assets` 表，BLOB），不是外链、也不是
+  运行时才生成的。导入之后它们同时出现在两个地方：
+
+    · 文件系统  filesDir/assets/<appId>/
+    · 元数据表  lian_assets
+
+  应用通过 `capsule.assets.list()` 拿到列表，每项带一个 `lian://asset/<id>`
+  的地址，直接塞进 `<img src>` 就能显示。
+
+  ## 为什么用 assets 而不是把图片内联进 HTML
+
+  内联（`data:` URI）也能显示，但那样子图片就**不是数据了，是代码的一部分**——
+  用户删不掉、换不了，同步的时候也只是一坨变大的 HTML。走 assets 之后图片
+  是独立的资产：
+    · 能单独删（`assets.remove`）
+    · 能单独替换
+    · **同步时按内容补齐**，两台设备之间只传缺的那些
+
+  ## 浏览器里直接打开
+
+  没有 `window.capsule`，所以显示一句提示而不是空白 —— 这个文件双击打开
+  是个网页，拖进奁里才是个应用。
+-->
+<style>
+  :root {
+    --ground: #14110e;
+    --surface: #1c1917;
+    --hairline: #2e2823;
+    --ink: #e8e2d8;
+    --ink-muted: #8b8378;
+    --gold: #f0b429;
+    --accent: #c8503c;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body { padding: 22px 18px 40px; min-height: 100vh; }
+
+  header { margin-bottom: 18px; }
+  h1 { font-size: 21px; font-weight: 500; letter-spacing: 1px; }
+  .sub { color: var(--ink-muted); font-size: 12.5px; margin-top: 5px; line-height: 1.6; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    margin-top: 16px;
+  }
+  /* 横过来的时候多一点列 —— 这是应用自己的事，容器只负责允许旋转 */
+  @media (min-width: 620px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+  @media (min-width: 900px) { .grid { grid-template-columns: repeat(4, 1fr); } }
+
+  .card {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 14px;
+    overflow: hidden;
+    aspect-ratio: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform .12s ease, border-color .12s ease;
+  }
+  .card:active { transform: scale(.97); border-color: var(--gold); }
+  .card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .card .meta {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    padding: 16px 9px 7px;
+    background: linear-gradient(180deg, transparent, rgba(0,0,0,.82));
+    font-size: 10.5px; color: #cfc7bb;
+    display: flex; justify-content: space-between; gap: 6px;
+  }
+  .card .meta b { font-weight: 400; color: var(--gold); }
+
+  .empty {
+    border: 1px dashed var(--hairline);
+    border-radius: 14px;
+    padding: 34px 20px;
+    text-align: center;
+    color: var(--ink-muted);
+    font-size: 13px;
+    line-height: 1.8;
+    margin-top: 16px;
+  }
+  .empty code { color: var(--gold); font-size: 12px; }
+
+  /* ── 放大查看 ── */
+  #viewer {
+    position: fixed; inset: 0; z-index: 10;
+    background: rgba(10, 8, 6, .96);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    padding: 20px;
+  }
+  #viewer.show { display: flex; }
+  #viewer img { max-width: 100%; max-height: 78vh; object-fit: contain; border-radius: 8px; }
+  #viewer .cap { color: var(--ink-muted); font-size: 12px; margin-top: 14px; text-align: center; }
+  #viewer .close {
+    margin-top: 18px;
+    padding: 9px 26px;
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    color: var(--ink);
+    font-size: 14px;
+    cursor: pointer;
+  }
+  #viewer .close:active { border-color: var(--gold); color: var(--gold); }
+</style>
+</head>
+<body>
+  <header>
+    <h1>相册</h1>
+    <div class="sub" id="sub">正在读取图片…</div>
+  </header>
+
+  <div id="content"></div>
+
+  <div id="viewer">
+    <img id="viewerImg" alt="">
+    <div class="cap" id="viewerCap"></div>
+    <div class="close" id="viewerClose">关闭</div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+
+  var hasCapsule = !!(window.capsule && window.capsule.assets);
+  var content = document.getElementById('content');
+  var sub = document.getElementById('sub');
+  var viewer = document.getElementById('viewer');
+  var viewerImg = document.getElementById('viewerImg');
+  var viewerCap = document.getElementById('viewerCap');
+
+  function size(bytes) {
+    if (!bytes) return '';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB';
+    return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+  }
+
+  function render(list) {
+    if (!list.length) {
+      sub.textContent = '这个应用里还没有图片。';
+      content.innerHTML =
+        '<div class="empty">' +
+        '图片是从 <code>capsule.assets</code> 里读的。<br>' +
+        '这个 <code>.capsule</code> 打包时没带 <code>--asset</code>，所以是空的。' +
+        '</div>';
+      return;
+    }
+
+    var total = 0;
+    list.forEach(function (a) { total += (a.bytes || 0); });
+    sub.textContent = list.length + ' 张 · ' + size(total) +
+      '　（打包在 .capsule 里，不是外链）';
+
+    var grid = document.createElement('div');
+    grid.className = 'grid';
+    list.forEach(function (a) {
+      var card = document.createElement('div');
+      card.className = 'card';
+      // a.url 是宿主给的 lian://asset/<id>，直接当 src 用。
+      // 应用不需要知道字节存在哪 —— 那是容器的事。
+      card.innerHTML =
+        '<img src="' + a.url + '" alt="" loading="lazy">' +
+        '<div class="meta"><span>' + (a.mime || '').replace('image/', '') +
+        '</span><b>' + size(a.bytes) + '</b></div>';
+      card.addEventListener('click', function () { open(a); });
+      grid.appendChild(card);
+    });
+    content.innerHTML = '';
+    content.appendChild(grid);
+  }
+
+  function open(a) {
+    viewerImg.src = a.url;
+    viewerCap.textContent = a.id + '　' + (a.mime || '') + '　' + size(a.bytes);
+    viewer.classList.add('show');
+  }
+
+  document.getElementById('viewerClose').addEventListener('click', function () {
+    viewer.classList.remove('show');
+    viewerImg.src = '';
+  });
+  viewer.addEventListener('click', function (e) {
+    if (e.target === viewer) {
+      viewer.classList.remove('show');
+      viewerImg.src = '';
+    }
+  });
+
+  if (!hasCapsule) {
+    sub.textContent = '浏览器模式';
+    content.innerHTML =
+      '<div class="empty">' +
+      '这个文件在浏览器里打开时没有 <code>window.capsule</code>，读不到图片。<br>' +
+      '<b style="color:#cfc7bb">拖进奁里</b>才是个应用。' +
+      '</div>';
+    return;
+  }
+
+  window.capsule.assets.list({})
+    .then(render)
+    .catch(function (err) {
+      sub.textContent = '读图片失败';
+      content.innerHTML = '<div class="empty">' + String(err && err.message || err) + '</div>';
+    });
+})();
+</script>
+</body>
+</html>

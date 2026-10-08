@@ -6,6 +6,7 @@ import { AppFormat, AppRegistry } from './AppRegistry';
 import { ImportOutcome } from './CapsuleImporter';
 import { nowIso } from '../bridge/IdGen';
 import { explainFsError, readAllText } from './FileAccess';
+import { contentHash } from './CodeIdentity';
 
 /** 从路径或 URI 取文件名。两者都可能带 query，先剥掉。 */
 function fileNameOf(pathOrUri: string): string {
@@ -162,13 +163,15 @@ export class BentoImporter {
     this.writeText(`${dir}/manifest.json`, JSON.stringify({
       appId: appId,
       name: name,
-      // bento 文档里没有版本号字段，每次导入都当作最新 —— 文档是内容不是代码
+      // bento 文档里没有版本号字段，每次导入都当作最新 —— 文档是内容不是代码。
+      // 这个常量**不要拿去判断代码变没变**（判断用 contentHash）
       version: '1.0.0',
       entry: 'index.html',
       // 卡片上徽章已经说明是 bento 了，这里只补体积，不重复格式名
       description: humanSize(html.length),
       format: AppFormat.BENTO,
-      importedAt: nowIso()
+      importedAt: nowIso(),
+      contentHash: contentHash(html)
     }, null, 2));
 
     hilog.info(0x0000, TAG, '%{public}s %{public}s → %{public}s (%{public}d 字节)',

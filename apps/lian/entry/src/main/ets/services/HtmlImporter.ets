@@ -6,6 +6,7 @@ import { AppFormat, AppRegistry } from './AppRegistry';
 import { ImportOutcome } from './CapsuleImporter';
 import { readAllText, explainFsError } from './FileAccess';
 import { nowIso } from '../bridge/IdGen';
+import { contentHash } from './CodeIdentity';
 
 const TAG: string = 'HtmlImporter';
 
@@ -114,12 +115,19 @@ export class HtmlImporter {
     writeText(`${dir}/manifest.json`, JSON.stringify({
       appId: appId,
       name: name,
+      /*
+       * 这个版本号**没有任何信息量**，别拿它判断"代码变没变" ——
+       * 它是常量，永远不变。（同步曾经因此永远推不上新代码，
+       * 详见 CodeIdentity.ts 开头那段。）
+       */
       version: '1.0.0',
       entry: 'index.html',
       // 卡片上徽章已经写了 HTML，这里只补体积
       description: humanSize(html.length),
       format: AppFormat.HTML,
-      importedAt: nowIso()
+      importedAt: nowIso(),
+      // 同步靠它判断"这份代码变没变"
+      contentHash: contentHash(html)
     }, null, 2));
 
     hilog.info(0x0000, TAG, '%{public}s %{public}s → %{public}s (%{public}d 字节)',

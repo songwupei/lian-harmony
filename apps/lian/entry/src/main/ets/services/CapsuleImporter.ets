@@ -4,11 +4,39 @@ import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppFormat, AppRegistry } from './AppRegistry';
 import { LocalStorageApi } from '../bridge/LocalStorageApi';
-import { rdbRootOf } from '../db/RdbManager';
+import { ASSETS_TABLE, RdbManager, rdbRootOf } from '../db/RdbManager';
+import { WriteBatcher } from '../db/WriteBatcher';
 import { nowIso } from '../bridge/IdGen';
 import { copyInto, explainFsError } from './FileAccess';
+import { contentHash } from './CodeIdentity';
 
 const TAG: string = 'CapsuleImporter';
+
+/** 随包的资产。`filename` 来自 `.capsule`，`bytes` 是 BLOB 原文 */
+interface BundleAsset {
+  filename: string;
+  mime: string;
+  bytes: Uint8Array;
+}
+
+/**
+ * 从文件名派生一个**稳定**的 assetId。
+ *
+ * 不稳定的话，每次导入同一张图都会得到新 id，`lian_assets` 里就会越积越多
+ * 重复行，而磁盘上留着一堆再也没人引用的文件。用文件名做哈希，同一个
+ * `.capsule` 导多少次都是同一个 id。
+ *
+ * 扩展名要保留 —— `lian://` 路由靠后缀推 MIME（见 SchemeRouter）。
+ */
+function bundleAssetId(filename: string): string {
+  let h: number = 5381;
+  for (let i = 0; i < filename.length; i++) {
+    h = ((h * 33) ^ filename.charCodeAt(i)) >>> 0;
+  }
+  const dot: number = filename.lastIndexOf('.');
+  const ext: string = dot > 0 ? filename.substring(dot + 1).toLowerCase() : '';
+  return `asset_bundle_${h.toString(36)}${ext.length > 0 ? '.' + ext : ''}`;
+}
 
 /** 用户把 .capsule 放这里，容器从这里导入。 */
 export const IMPORT_DIR: string = 'import';
@@ -84,11 +112,16 @@ export class CapsuleImporter {
   private context: common.Context;
   private registry: AppRegistry;
   private localStore: LocalStorageApi;
+  private db: RdbManager;
+  private batcher: WriteBatcher;
 
-  constructor(context: common.Context, registry: AppRegistry, localStore: LocalStorageApi) {
+  constructor(context: common.Context, registry: AppRegistry, localStore: LocalStorageApi,
+    db: RdbManager, batcher: WriteBatcher) {
     this.context = context;
     this.registry = registry;
     this.localStore = localStore;
+    this.db = db;
+    this.batcher = batcher;
   }
 
   /** 导入所有待处理的 .capsule：先是用户放进 import/ 的，再是随包的示例。 */
@@ -270,7 +303,15 @@ export class CapsuleImporter {
           ? `带 ${storage.size} 项存档数据`
           : 'Capsule 应用',
         format: AppFormat.CAPSULE,
-        importedAt: nowIso()
+        importedAt: nowIso(),
+        /*
+         * 上面那个 `version` 是**作者声明的**，这里这个是**算出来的**。
+         *
+         * 同步判断"这份代码变没变"用这个，不用版本号 —— 作者重新打包却忘了
+         * 升版本号的话，版本号那条路会把新代码永远挡在云端之外（相册那个
+         * 示例就这么中过一次，内容从 7460 字节变成 8026，版本还是 1.0.0）。
+         */
+        contentHash: contentHash(html)
       }, null, 2));
 
       /*
@@ -285,6 +326,14 @@ export class CapsuleImporter {
        * 数据只在应用第一次出现时灌入，之后归应用自己管。重铺代码不会碰数据，
        * 这条原则在 AppRegistry.seedBuiltins 里也验证过了。
        */
+      /*
+       * 5.5 随包的资产。
+       *
+       * **不受 `isFirstImport` 约束** —— 见 importBundleAssets 里那段：
+       * 字节随应用版本走（每次重铺），行只在不存在时插。
+       */
+      const assetCount: number = await this.importBundleAssets(appId, store);
+
       let seeded: number = 0;
       if (isFirstImport) {
         const keys: string[] = Array.from(storage.keys());
@@ -296,8 +345,9 @@ export class CapsuleImporter {
             seeded++;
           }
         }
-        hilog.info(0x0000, TAG, '首次导入 %{public}s → %{public}s (灌入 %{public}d 个存储键)',
-          sourceLabel, appId, seeded);
+        hilog.info(0x0000, TAG,
+          '首次导入 %{public}s → %{public}s（存储键 %{public}d 个，资产 %{public}d 张）',
+          sourceLabel, appId, seeded, assetCount);
       } else {
         hilog.info(0x0000, TAG, '更新已有应用 %{public}s → %{public}s (保留用户数据)',
           sourceLabel, appId);
@@ -384,6 +434,84 @@ export class CapsuleImporter {
       return '';
     } finally {
       rs.close();
+    }
+  }
+
+  /**
+   * 读随包的资产（`app_assets`）。
+   *
+   * **老 `.capsule` 没有这张表** —— 那是正常的，不是错误，所以这里吞掉。
+   * 表在 DDL 里一直有，但 `pack-capsule.mjs` 直到 2026-10-08 才会往里插数据。
+   */
+  private async readBundleAssets(
+    store: relationalStore.RdbStore): Promise<BundleAsset[]> {
+    const out: BundleAsset[] = [];
+    try {
+      const rs: relationalStore.ResultSet = await store.querySql(
+        `SELECT filename, mime_type, data FROM app_assets ORDER BY id`);
+      try {
+        while (rs.goToNextRow()) {
+          const blob: Uint8Array = rs.getBlob(rs.getColumnIndex('data'));
+          out.push({
+            filename: rs.getString(rs.getColumnIndex('filename')),
+            mime: rs.getString(rs.getColumnIndex('mime_type')),
+            bytes: blob
+          } as BundleAsset);
+        }
+      } finally {
+        rs.close();
+      }
+    } catch (err) {
+      hilog.info(0x0000, TAG, '这个 .capsule 没有 app_assets（老格式，正常）');
+    }
+    return out;
+  }
+
+  /**
+   * 把随包的资产铺到运行时的位置。
+   *
+   * ## 文件每次都铺，行只在不存在时插
+   *
+   * 资产分两半：**字节在文件系统上**（`filesDir/assets/<appId>/`），
+   * **元数据在 `lian_assets` 里**。少了任何一半，应用都读不到它。
+   *
+   * 字节属于"代码"那一侧 —— 它随应用版本走，所以每次导入都重铺（应用更新
+   * 带来新图片时能生效）。
+   *
+   * 行**只在不存在时插**（`INSERT OR IGNORE`）。用 INSERT 的话，重导会把用户
+   * 已经删掉的那条记录复活；用 UPDATE 的话，会把删除标记抹掉。两条都不对。
+   */
+  private async importBundleAssets(appId: string,
+    store: relationalStore.RdbStore): Promise<number> {
+    const assets: BundleAsset[] = await this.readBundleAssets(store);
+    if (assets.length === 0) {
+      return 0;
+    }
+    const dir: string = `${this.context.filesDir}/assets/${appId}`;
+    if (!fs.accessSync(dir)) {
+      fs.mkdirSync(dir, true);
+    }
+    const now: string = nowIso();
+    for (let i = 0; i < assets.length; i++) {
+      const a: BundleAsset = assets[i];
+      const id: string = bundleAssetId(a.filename);
+      this.writeBytes(`${dir}/${id}`, a.bytes);
+      await this.batcher.submit(
+        `INSERT OR IGNORE INTO ${ASSETS_TABLE} ` +
+        `(app_id, _id, belongs_to, mime, bytes, created_at, _updated_at) ` +
+        `VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [appId, id, 'bundle', a.mime, a.bytes.byteLength, now, now]);
+    }
+    await this.batcher.flush();   // 不 flush 的话应用马上打开会读不到
+    return assets.length;
+  }
+
+  private writeBytes(path: string, bytes: Uint8Array): void {
+    const f = fs.openSync(path, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+    try {
+      fs.writeSync(f.fd, bytes.buffer as ArrayBuffer);
+    } finally {
+      fs.closeSync(f);
     }
   }
 
