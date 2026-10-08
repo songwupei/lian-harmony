@@ -17,6 +17,9 @@ import { BentoUpdater } from './BentoUpdater';
 import { FileExporter } from './FileExporter';
 import { CapsuleExporter } from './CapsuleExporter';
 import { Permissions } from './Permissions';
+import { SyncConfig } from './sync/SyncConfig';
+import { LocalStore } from './sync/LocalStore';
+import { SyncEngine } from './sync/SyncEngine';
 
 /**
  * 容器进程级的共享状态。
@@ -51,6 +54,8 @@ export class LianHost {
   private exporter: FileExporter | null = null;
   /** 打包器。字段名同样去掉 er 后缀。 */
   private packager: CapsuleExporter | null = null;
+  /** 同步引擎。字段名不能和 `syncEngine()` 这个 getter 撞（ArkTS 共用一个命名空间） */
+  private engine: SyncEngine | null = null;
   private ready: boolean = false;
 
   static get(): LianHost {
@@ -83,6 +88,12 @@ export class LianHost {
     this.bentoUpdate = new BentoUpdater(this.appRegistry);
     this.exporter = new FileExporter(context);
     this.packager = new CapsuleExporter(context, this.appRegistry, this.rdb);
+    // 同步配置。**必须在任何 load/save 之前** —— 它自己会检查并抛异常，
+    // 而不是返回一组看起来正常的默认值（咿呀毅芽在这上面栽过，见 SyncConfig 注释）
+    await SyncConfig.init(context);
+    this.engine = new SyncEngine(
+      new LocalStore(this.rdb, this.writeBatcher, this.meta, this.appRegistry, context.filesDir),
+      this.appRegistry);
     await this.appRegistry.seedBuiltins();
     // 自动导入 filesDir/import/ 与 rawfile/samples/ 下待处理的外来应用。
     // 放在启动时而不是只在点按钮时跑，用户就只需要把文件放进去再重开应用。
@@ -208,6 +219,20 @@ export class LianHost {
       throw new Error('LianHost 尚未初始化');
     }
     return this.packager;
+  }
+
+  /**
+   * 同步引擎。
+   *
+   * **应用侧拿不到它** —— 这是有意的。同步是宿主级的事：什么时候推、推哪些、
+   * 怎么解冲突，都是容器决定的，应用不该知道也不该驱动（垫片里那句注释承诺的
+   * 就是这件事）。所以它只挂在这里给设置界面用，不进 `makeBridge`。
+   */
+  syncEngine(): SyncEngine {
+    if (this.engine === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.engine;
   }
 
   /** 为某个应用造一个桥接实例。appId 是唯一可信来源，H5 无法覆盖。 */

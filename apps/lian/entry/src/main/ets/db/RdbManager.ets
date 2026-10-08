@@ -109,6 +109,15 @@ export const SCHEMA_SQL: string[] = [
   // 软删除过滤几乎出现在每条查询里，把它并进索引让过滤不产生额外回表
   `CREATE INDEX IF NOT EXISTS idx_doc_scope_live ON ${DOC_RECORDS} (app_id, collection, _deleted)`,
 
+  /*
+   * 资产元数据。二进制在文件系统里。
+   *
+   * `_updated_at` / `_deleted` 是**为同步加的**（2026-10-08），原来只有硬删。
+   * 少了它们，"本机删掉一张图 → 云端还在 → 下次同步又下回来"，
+   * 用户看到的是"删掉的东西自己回来了" —— 最像数据损坏的一类 bug。
+   *
+   * 老库靠 `ensureSchema` 里的 `PRAGMA table_info` 迁移补上，见那儿。
+   */
   `CREATE TABLE IF NOT EXISTS ${ASSETS_TABLE} (` +
   `app_id TEXT NOT NULL, ` +
   `_id TEXT NOT NULL, ` +
@@ -116,6 +125,8 @@ export const SCHEMA_SQL: string[] = [
   `mime TEXT NOT NULL, ` +
   `bytes INTEGER NOT NULL DEFAULT 0, ` +
   `created_at TEXT NOT NULL, ` +
+  `_updated_at TEXT NOT NULL DEFAULT '', ` +
+  `_deleted INTEGER NOT NULL DEFAULT 0, ` +
   `PRIMARY KEY (app_id, _id))`,
 
   `CREATE INDEX IF NOT EXISTS idx_asset_belongs ON ${ASSETS_TABLE} (app_id, belongs_to)`,
@@ -174,7 +185,50 @@ export class RdbManager {
     for (let i = 0; i < SCHEMA_SQL.length; i++) {
       await store.executeSql(SCHEMA_SQL[i]);
     }
+    await this.migrateAssets(store);
     this.schemaReady = true;
+  }
+
+  /**
+   * 给已存在的 `lian_assets` 补上同步要用的两列。
+   *
+   * ## 为什么必须有这一段
+   *
+   * 上面的 `SCHEMA_SQL` 是 `CREATE TABLE IF NOT EXISTS` —— **对已经存在的表
+   * 什么都不做**，新加的两列不会出现。这台设备上已经有一个建好的库了，
+   * 少了迁移，`readAssets` 会去读两个不存在的列，同步一跑就报错。
+   *
+   * ## 为什么查 `PRAGMA table_info` 而不是 try/catch ALTER
+   *
+   * 直接 `ALTER TABLE ADD COLUMN` 撞上已有的列会抛，用 catch 吞掉看着更短 ——
+   * 但那会把"列已经在了"和"ALTER 因为别的原因失败了"混成一件事。后者是真问题
+   * （磁盘满、库损坏），被吞掉之后会在很久以后以"同步莫名少数据"的形式出现。
+   * 查一次列名是明确的。
+   *
+   * 注意 `schemaReady` 只是**进程内存标志**，不是版本号 —— 它挡的是同一次
+   * 启动内重复调用，跨启动的迁移得靠这里自己判断。
+   */
+  private async migrateAssets(store: relationalStore.RdbStore): Promise<void> {
+    const cols: Set<string> = new Set<string>();
+    const rs: relationalStore.ResultSet = store.querySqlSync(`PRAGMA table_info(${ASSETS_TABLE})`);
+    try {
+      while (rs.goToNextRow()) {
+        cols.add(rs.getString(rs.getColumnIndex('name')));
+      }
+    } finally {
+      rs.close();
+    }
+
+    if (!cols.has('_updated_at')) {
+      await store.executeSql(
+        `ALTER TABLE ${ASSETS_TABLE} ADD COLUMN _updated_at TEXT NOT NULL DEFAULT ''`);
+      hilog.info(0x0000, TAG, '已迁移：%{public}s 加上 _updated_at', ASSETS_TABLE);
+    }
+    if (!cols.has('_deleted')) {
+      await store.executeSql(
+        `ALTER TABLE ${ASSETS_TABLE} ADD COLUMN _deleted INTEGER NOT NULL DEFAULT 0`);
+      hilog.info(0x0000, TAG, '已迁移：%{public}s 加上 _deleted', ASSETS_TABLE);
+    }
   }
 
   /** 校验一次集合名，让非法名字在进 SQL 之前就被挡下。 */

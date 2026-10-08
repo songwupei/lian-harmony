@@ -1,21 +1,31 @@
 import { router } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Lacquer } from '../components/Tokens';
-import { probeJianguoyun, probeConnectivity, ProbeReport, ProbeStep,
-  TransportEntry, NetCheck } from 'lianSync';
+import { probeJianguoyun, probeConnectivity, diagnoseWebDav, ProbeReport, ProbeStep,
+  TransportEntry, NetCheck, JIANGUOYUN_DAV } from 'lianSync';
+import { buildInfo, BuildInfo } from '../services/BuildInfo';
 
 const TAG: string = 'DavProbe';
 
 /**
- * 坚果云 WebDAV 连通性探针。
+ * WebDAV 诊断页。同步的**前置关卡** —— 这里不通过，后面全部白做。
  *
- * 这是**临时页面** —— 三个假设验完就该删掉，或者收进设置里。放在这儿
- * 是因为验证需要人填账号密码，命令行代不了。
+ * 放在页面上而不是脚本里，是因为验证需要人填账号密码，命令行代不了。
  *
- * 验的三条（任何一条不成立，同步层要换方案）：
- *   1. rcp 在这台设备上能用
- *   2. 坚果云接受 PROPFIND
- *   3. 认证头格式对（应用密码 ≠ 登录密码，两者报错长得一样）
+ * ## 两个按钮是有分工的，不是重复的
+ *
+ * 「测试坚果云」走 **rcp**（`RcpTransport`），是原有那条路，只发
+ * PROPFIND/GET。
+ *
+ * 「全链路诊断」走 **net.http**（`WebDavBackend`），是同步将来真正用的那条。
+ * 它多验四件 rcp 那条完全不碰的事：非标准方法（PROPFIND/MKCOL/DELETE）能
+ * 不能强转发出去、**条件写失败真的返回 412 吗**、`If-None-Match: *` 管不管用、
+ * 建多级目录成不成立。
+ *
+ * 两个都留着是为了**对照**：只跑一个的话，失败了分不清是"这台设备连不上网盘"
+ * 还是"这条传输路径不行"。两条一起看，答案直接分流。
+ *
+ * 验完就该收进设置页（或删掉），不再是常驻入口。
  */
 @Entry
 @Component
@@ -27,6 +37,19 @@ struct DavProbe {
   @State error: string = '';
   @State checking: boolean = false;
   @State netChecks: NetCheck[] = [];
+  /** net.http 全链路诊断的逐步结果 */
+  @State httpSteps: ProbeStep[] = [];
+  @State httpRunning: boolean = false;
+  /**
+   * 当前这份构建是谁。
+   *
+   * 诊断结果必须能对上构建 —— 不然"这个 412 是通过了还是没测到"会变成
+   * 悬案：结果对着屏幕念完，人已经分不清那次跑的是哪一版了。
+   *
+   * 名字不能叫 `build` —— 那是 `@Component` 的保留成员（渲染入口方法），
+   * 撞上会报 "Duplicate identifier" 而且报错位置指向基类，看不出是重名。
+   */
+  private buildId: BuildInfo = buildInfo();
 
   /** 网络自检：不需要账号，用来把"rcp 坏了"和"域名到不了"分开。 */
   private runNetCheck(): void {
@@ -64,6 +87,36 @@ struct DavProbe {
         this.running = false;
         this.error = err instanceof Error ? err.message : JSON.stringify(err);
         hilog.error(0x0000, TAG, '探针异常: %{public}s', JSON.stringify(err));
+      });
+  }
+
+  /**
+   * net.http 全链路诊断。
+   *
+   * root 传空串而不是「奁」：诊断要**自成一体**，东西全落在一个一眼能看出
+   * 是测试的目录里（`lian-selftest/`）。用真实根目录的话，中途失败会在用户
+   * 网盘里留下一个半成品的「奁」文件夹，下一次真实同步又会撞上它。
+   */
+  private runHttp(): void {
+    if (this.httpRunning) {
+      return;
+    }
+    if (this.account.length === 0 || this.password.length === 0) {
+      this.error = '账号和应用密码都要填';
+      return;
+    }
+    this.httpRunning = true;
+    this.error = '';
+    this.httpSteps = [];
+    diagnoseWebDav(JIANGUOYUN_DAV, this.account.trim(), this.password.trim(), '')
+      .then((steps: ProbeStep[]) => {
+        this.httpRunning = false;
+        this.httpSteps = steps;
+      })
+      .catch((err: Object) => {
+        this.httpRunning = false;
+        this.error = err instanceof Error ? err.message : JSON.stringify(err);
+        hilog.error(0x0000, TAG, 'http 诊断异常: %{public}s', JSON.stringify(err));
       });
   }
 
@@ -155,7 +208,16 @@ struct DavProbe {
         Text('  ').width(48)
       }
       .width('100%')
-      .margin({ bottom: 8 })
+      .margin({ bottom: 2 })
+
+      Text(`v${this.buildId.versionName}（${this.buildId.versionCode}）` +
+        ` · 构建 ${this.buildId.stamp}` +
+        (this.buildId.commit.length > 0 && this.buildId.commit !== 'nogit'
+          ? ` · ${this.buildId.commit}` : ''))
+        .fontSize(12)
+        .fontColor(Lacquer.INK_FAINT)
+        .width('100%')
+        .margin({ bottom: 8 })
 
       Scroll() {
         Column() {
@@ -187,6 +249,39 @@ struct DavProbe {
           .onClick(() => {
             this.run();
           })
+
+          // 同步真正要走的那条路。上面那个走 rcp，这个走 net.http ——
+          // 两个一起跑才能把「路径不行」和「网络不行」分开
+          Row() {
+            Text(this.httpRunning ? '诊断中…' : '全链路诊断（同步用的这条路）')
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(Lacquer.INK)
+          }
+          .width('100%')
+          .height(50)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(Lacquer.RADIUS_PILL)
+          .border({ width: 1, color: Lacquer.GILT })
+          .margin({ top: 12 })
+          .opacity(this.httpRunning ? 0.6 : 1)
+          .onClick(() => {
+            this.runHttp();
+          })
+
+          if (this.httpSteps.length > 0) {
+            Column() {
+              ForEach(this.httpSteps, (s: ProbeStep) => {
+                this.stepRow(s)
+              }, (s: ProbeStep) => s.name)
+            }
+            .width('100%')
+            .padding(Lacquer.PANEL_PAD)
+            .backgroundColor(Lacquer.SURFACE)
+            .borderRadius(Lacquer.RADIUS_PANEL)
+            .border({ width: 1, color: Lacquer.HAIRLINE })
+            .margin({ top: 12 })
+          }
 
           // 网络自检不需要账号 —— 用来把"rcp 坏了"和"这个域名到不了"分开
           Row() {

@@ -3,8 +3,10 @@ import { common } from '@kit.AbilityKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { errMessage, fail, ok, optString, parseEnvelope, reqString } from './Payload';
+import { newId, nowIso } from './IdGen';
 import { AppRegistry } from '../services/AppRegistry';
 import { Permissions, isAvailable } from '../services/Permissions';
+import { SyncState, metaTsKey } from '../services/sync/SyncState';
 
 const TAG: string = 'MetaApi';
 
@@ -73,21 +75,60 @@ export class MetaApi {
    */
   async getAll(appId: string): Promise<string> {
     try {
-      const store: preferences.Preferences = await this.storeOf(appId);
-      // getAll 声明返回 Object（SDK 里就是这么写的），实际是一个键值映射。
-      // 不强转的话 ArkTS 不会让我们索引它。
-      const all: Record<string, preferences.ValueType> =
-        await store.getAll() as Record<string, preferences.ValueType>;
-      const out: Record<string, string> = {};
-      const keys: string[] = Object.keys(all);
-      for (let i = 0; i < keys.length; i++) {
-        const v: preferences.ValueType = all[keys[i]];
-        out[keys[i]] = typeof v === 'string' ? v as string : String(v);
-      }
-      return ok(JSON.stringify(out));
+      return ok(JSON.stringify(await this.readAll(appId)));
     } catch (err) {
       return fail('meta.get', errMessage(err));
     }
+  }
+
+  /** 读出全部键值，原样给一个字符串映射。`getAll` 和同步都走它 */
+  private async readAll(appId: string): Promise<Record<string, string>> {
+    const store: preferences.Preferences = await this.storeOf(appId);
+    // getAll 声明返回 Object（SDK 里就是这么写的），实际是一个键值映射。
+    // 不强转的话 ArkTS 不会让我们索引它。
+    const all: Record<string, preferences.ValueType> =
+      await store.getAll() as Record<string, preferences.ValueType>;
+    const out: Record<string, string> = {};
+    const keys: string[] = Object.keys(all);
+    for (let i = 0; i < keys.length; i++) {
+      const v: preferences.ValueType = all[keys[i]];
+      out[keys[i]] = typeof v === 'string' ? v as string : String(v);
+    }
+    return out;
+  }
+
+  /* ---------------- 同步用的入口 ----------------
+   *
+   * 同步引擎**必须**通过这些方法读写 meta，不要自己去
+   * `preferences.getPreferences()` 开一份。
+   *
+   * 原因是上面那个 `cache`：`storeOf` 把每个应用的 Preferences 实例缓存在
+   * 一个 Map 里。同步引擎另开一个实例去写，**缓存里那份不会更新** ——
+   * 于是应用调 `meta.get()` 会一直读到旧值，直到进程重启。
+   * 表现是"同步完了，应用还是按老设置跑"，而且重启一次就好了，极难归因。
+   */
+
+  /** 同步用：拿全部键值（原始映射，不套信封） */
+  async rawGetAll(appId: string): Promise<Record<string, string>> {
+    return await this.readAll(appId);
+  }
+
+  /**
+   * 同步用：批量落地。`puts` 要写的，`deletes` 要删的。
+   *
+   * 一次 flush 而不是每个键一次 —— 合并的结果可能有几十个键，
+   * 每个都 flush 一遍既慢又没必要。
+   */
+  async rawApply(appId: string, puts: Record<string, string>, deletes: string[]): Promise<void> {
+    const store: preferences.Preferences = await this.storeOf(appId);
+    const putKeys: string[] = Object.keys(puts);
+    for (let i = 0; i < putKeys.length; i++) {
+      await store.put(putKeys[i], puts[putKeys[i]]);
+    }
+    for (let i = 0; i < deletes.length; i++) {
+      await store.delete(deletes[i]);
+    }
+    await store.flush();
   }
 
   /** 写一个键。payload: `{ key, value }`，value 非字符串时会被转成字符串。 */
@@ -100,6 +141,19 @@ export class MetaApi {
       const store: preferences.Preferences = await this.storeOf(appId);
       await store.put(key, value);
       await store.flush();          // 不 flush 的话进程被杀就丢了
+
+      /*
+       * 记影子时间戳。
+       *
+       * 应用自己的 preferences 里**没有任何时间信息** —— 同步层拿不到
+       * "这个键是什么时候写的"，LWW 就无从谈起（两边都有这个键时判不出谁新）。
+       * 所以容器另存一份，放在自己的 store 里。
+       *
+       * **绝不能塞进应用那个 preferences 文件**（比如造一个 `_t:key`）——
+       * `meta.get()` 是把整个对象交给应用的，多出来的键应用看得见，
+       * 有把应用写挂的风险。
+       */
+      await SyncState.put(metaTsKey(appId, key), nowIso());
       return ok('true');
     } catch (err) {
       return fail('meta.set', errMessage(err));
@@ -183,6 +237,10 @@ export class MetaApi {
       const store: preferences.Preferences = await this.storeOf(appId);
       await store.delete(key);
       await store.flush();
+      // 删也要记时间戳：**这个键的墓碑靠它传播**。
+      // 值没了但时间戳还在，另一台设备才不会拿它自己那份旧值把它覆盖回来。
+      // 见 SyncMerge.parseSnapshot 里还原删除键那一段。
+      await SyncState.put(metaTsKey(appId, key), nowIso());
       return ok('true');
     } catch (err) {
       return fail('meta.remove', errMessage(err));

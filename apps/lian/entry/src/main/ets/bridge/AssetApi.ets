@@ -88,10 +88,13 @@ export class AssetApi {
         fs.closeSync(file);
       }
 
+      // _updated_at 必须和 created_at 一起写：同步靠它判胜负，
+      // 留空的话这一行在所有比较里都是最旧的，永远输给云端的任何版本
+      const now: string = nowIso();
       await this.db.require().executeSql(
-        `INSERT INTO ${ASSETS_TABLE} (app_id, _id, belongs_to, mime, bytes, created_at) ` +
-        `VALUES (?, ?, ?, ?, ?, ?)`,
-        [appId, id, belongsTo, mime, bytes.byteLength, nowIso()]);
+        `INSERT INTO ${ASSETS_TABLE} (app_id, _id, belongs_to, mime, bytes, created_at, _updated_at) ` +
+        `VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [appId, id, belongsTo, mime, bytes.byteLength, now, now]);
       hilog.info(0x0000, TAG, '资产已写入: %{public}s (%{public}d 字节)', id, bytes.byteLength);
       return ok(JSON.stringify({ id: id, url: assetUrl(id) }));
     } catch (err) {
@@ -107,7 +110,10 @@ export class AssetApi {
     try {
       const p: Record<string, Object> = parseEnvelope(payloadJson);
       const belongsTo: string | null = optString(p, 'belongsTo');
-      let sql: string = `SELECT _id, belongs_to, mime, bytes FROM ${ASSETS_TABLE} WHERE app_id = ?`;
+      // `_deleted = 0`：软删的行是留给同步的墓碑，应用不该看见它们，
+      // 否则"删掉的照片又出现在列表里"（虽然点开读不到内容）
+      let sql: string = `SELECT _id, belongs_to, mime, bytes FROM ${ASSETS_TABLE} ` +
+        `WHERE app_id = ? AND _deleted = 0`;
       const args: relationalStore.ValueType[] = [appId];
       if (belongsTo !== null) {
         sql += ' AND belongs_to = ?';
@@ -147,7 +153,7 @@ export class AssetApi {
       const id: string = reqString(p, 'id');
       const rs: relationalStore.ResultSet = await this.db.require().querySql(
         `SELECT _id, belongs_to, mime, bytes FROM ${ASSETS_TABLE} ` +
-        `WHERE app_id = ? AND _id = ?`, [appId, id]);
+        `WHERE app_id = ? AND _id = ? AND _deleted = 0`, [appId, id]);
       try {
         if (!rs.goToNextRow()) {
           return ok('null');
@@ -179,6 +185,11 @@ export class AssetApi {
     try {
       const p: Record<string, Object> = parseEnvelope(payloadJson);
       const id: string = reqString(p, 'id');
+      // 墓碑行即使文件还在（比如删除时文件删失败了、或者别的设备刚推来墓碑）
+      // 也不该读得出内容 —— 列表里已经看不见它了，读得到才奇怪
+      if (await this.isTombstoned(appId, id)) {
+        return ok('null');
+      }
       const path: string = `${this.dirOf(appId)}/${id}`;
       if (!fs.accessSync(path)) {
         return ok('null');
@@ -192,14 +203,26 @@ export class AssetApi {
     }
   }
 
-  /** 删除单个资产。payload: `{ id }` */
+  /**
+   * 删除单个资产。payload: `{ id }`
+   *
+   * ## 软删：文件立刻删，行留成墓碑
+   *
+   * 文件可以马上删（磁盘立刻释放，用户要的就是这个）。**行不能真删** ——
+   * 行没了，同步在另一端就看不到"这个资产被删了"，下次同步会把它从云端
+   * 原样下回来。用户看到的是"删掉的照片自己回来了"，这是最像数据损坏的
+   * 一类 bug。
+   *
+   * 代价是 `lian_assets` 会持续长墓碑，将来需要按时间清理。
+   */
   async remove(appId: string, payloadJson: string): Promise<string> {
     try {
       const p: Record<string, Object> = parseEnvelope(payloadJson);
       const id: string = reqString(p, 'id');
       await this.deleteFile(appId, id);
       await this.db.require().executeSql(
-        `DELETE FROM ${ASSETS_TABLE} WHERE app_id = ? AND _id = ?`, [appId, id]);
+        `UPDATE ${ASSETS_TABLE} SET _deleted = 1, _updated_at = ? ` +
+        `WHERE app_id = ? AND _id = ?`, [nowIso(), appId, id]);
       return ok('true');
     } catch (err) {
       return fail('assets.delete', errMessage(err));
@@ -227,12 +250,28 @@ export class AssetApi {
       for (let i = 0; i < ids.length; i++) {
         await this.deleteFile(appId, ids[i]);
       }
-      // 文件删完再删行：反过来一旦中途失败，就成了"文件在但没人知道"的垃圾
+      // 文件删完再改行：反过来一旦中途失败，就成了"文件在但没人知道"的垃圾。
+      // 同样置墓碑不删行 —— 理由见 remove()
       await this.db.require().executeSql(
-        `DELETE FROM ${ASSETS_TABLE} WHERE app_id = ? AND belongs_to = ?`, [appId, belongsTo]);
+        `UPDATE ${ASSETS_TABLE} SET _deleted = 1, _updated_at = ? ` +
+        `WHERE app_id = ? AND belongs_to = ?`, [nowIso(), appId, belongsTo]);
       return ok(JSON.stringify(ids.length));
     } catch (err) {
       return fail('assets.deleteAll', errMessage(err));
+    }
+  }
+
+  /** 这一行是不是墓碑（`_deleted = 1`）。不存在的行也算 —— 读不出内容 */
+  private async isTombstoned(appId: string, id: string): Promise<boolean> {
+    const rs: relationalStore.ResultSet = await this.db.require().querySql(
+      `SELECT _deleted FROM ${ASSETS_TABLE} WHERE app_id = ? AND _id = ?`, [appId, id]);
+    try {
+      if (!rs.goToNextRow()) {
+        return true;
+      }
+      return rs.getLong(rs.getColumnIndex('_deleted')) !== 0;
+    } finally {
+      rs.close();
     }
   }
 

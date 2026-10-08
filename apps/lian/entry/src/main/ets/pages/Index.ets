@@ -86,6 +86,16 @@ struct Index {
   private waitForHost(attempt: number): void {
     if (LianHost.get().isReady()) {
       this.refresh();
+      /*
+       * 打开奁时顺手拉一次网盘。
+       *
+       * **不 await、不挡首屏** —— 它可能要跑好几秒，而用户此刻要做的是打开
+       * 某个应用。绝大多数情况下这个方法立刻返回（没配网盘、或者十分钟内
+       * 刚同步过），真跑起来的那次也是背景进行。
+       *
+       * 它内部自己吞掉异常，所以这里不用 catch。
+       */
+      LianHost.get().syncEngine().maybeAutoSync();
       return;
     }
     if (attempt > 50) {
