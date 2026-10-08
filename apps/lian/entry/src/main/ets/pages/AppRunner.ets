@@ -1,7 +1,8 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { webview } from '@kit.ArkWeb';
-import { promptAction, router } from '@kit.ArkUI';
+import { promptAction, router, window } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { CapsuleBridge, BRIDGE_ASYNC_METHODS, BRIDGE_SYNC_METHODS } from '../bridge/CapsuleBridge';
@@ -62,7 +63,45 @@ struct AppRunner {
   /** 标记是否已经完成一次"注册后的重新加载"，避免 onControllerAttached 重复触发时反复刷新。 */
   private reloadedAfterRegister: boolean = false;
 
+  /**
+   * 进出这个页面时切换窗口朝向。
+   *
+   * ## 为什么只在应用运行页允许横屏
+   *
+   * **容器不该替应用决定朝向** —— 它根本不知道一个 HTML 应用是竖屏还是横屏
+   * 设计的。幻灯片（bento）本来就是横向的；看板、表格也一样。竖屏设计的应用
+   * 转过去会难看，但用户自己转回来就行，这比"永远转不了"好。
+   *
+   * 奁自己的界面（首页、设置）仍然是竖屏 —— 那是按手机竖屏排的。
+   *
+   * ## 离开时必须收回来
+   *
+   * `setPreferredOrientation` 是**对窗口**设的，而窗口是共享的。不收的话
+   * 用户在应用里横过来、返回首页，首页也跟着横着 —— 那个页面从没按横屏排过。
+   *
+   * ## 为什么吞掉异常
+   *
+   * 朝向是锦上添花，不是功能本身。拿不到窗口（极罕见）时**不该让应用打不开**。
+   */
+  private setOrientation(o: window.Orientation): void {
+    try {
+      const ctx: common.UIAbilityContext =
+        this.getUIContext().getHostContext() as common.UIAbilityContext;
+      window.getLastWindow(ctx).then((w: window.Window) => {
+        w.setPreferredOrientation(o).catch((err: BusinessError) => {
+          hilog.warn(0x0000, TAG, '设置朝向失败: %{public}s', JSON.stringify(err));
+        });
+      }).catch((err: BusinessError) => {
+        hilog.warn(0x0000, TAG, '取窗口失败: %{public}s', JSON.stringify(err));
+      });
+    } catch (err) {
+      hilog.warn(0x0000, TAG, '设置朝向异常: %{public}s', JSON.stringify(err));
+    }
+  }
+
   aboutToAppear(): void {
+    // 应用跑起来就允许旋转（跟随系统自动旋转开关）
+    this.setOrientation(window.Orientation.AUTO_ROTATION);
     const raw: Object | undefined = router.getParams() as Record<string, Object>;
     const params: Record<string, Object> | null =
       (raw === undefined || raw === null) ? null : raw as Record<string, Object>;
@@ -91,6 +130,9 @@ struct AppRunner {
   }
 
   aboutToDisappear(): void {
+    // **收回竖屏**：窗口是共享的，不收的话返回到首页也还是横的，
+    // 而首页从没按横屏排过
+    this.setOrientation(window.Orientation.PORTRAIT);
     // 页面关闭前落盘，避免最后几次写操作随页面一起消失
     LianHost.get().batcher().flush().catch((err: BusinessError) => {
       hilog.error(0x0000, TAG, '离开应用前 flush 失败: %{public}s', JSON.stringify(err));
