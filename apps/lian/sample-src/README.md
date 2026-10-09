@@ -7,7 +7,7 @@
 ```
 apps/lian/
 ├── entry/src/main/resources/rawfile/samples/   ← 打进 HAP，用户装完就看得到
-│   ├── demo-capsule.capsule      电梯游戏
+│   ├── demo-capsule.capsule      相册
 │   ├── demo-bento.bento.html     奁 · 三种格式
 │   └── demo-html.html            随手记 · .html 示例
 ├── sample-src/          ← 源（这份说明）
@@ -18,7 +18,7 @@ apps/lian/
 
 | 格式 | 示例 | 演示的是 |
 |---|---|---|
-| `.capsule` | 电梯游戏 | 界面 + 代码 + **存档**全在一个文件里。有状态、能玩，比静态图有说服力 |
+| `.capsule` | 相册 | 界面 + 图片打包在一个文件里（`app_assets` 内嵌，导入即带内容）。首启**不带存档**，卡片显示「Capsule 应用」 |
 | `.bento.html` | 奁 · 三种格式 | 文档自带编辑器运行时，打开就是成品 |
 | `.html` | 随手记 | 同一个文件两种身份 —— 浏览器里是网页，拖进奁里是应用 |
 
@@ -27,9 +27,19 @@ apps/lian/
 ```bash
 cd apps/lian
 
-# ① 电梯游戏（.capsule）—— 就是那个文件，直接拷
-cp dev-samples/elevator.capsule \
-   entry/src/main/resources/rawfile/samples/demo-capsule.capsule
+# ① 相册（.capsule）—— 从 gallery-src 重打；**不带 --seed**（理由见下一节）
+node ../../tools/pack-capsule.mjs dev-samples/gallery-src/demo-capsule.html \
+  --id capsule.demo.gallery --name "相册" --version 1.0.1 \
+  --asset dev-samples/gallery-src/a1.png --asset dev-samples/gallery-src/a2.png \
+  --asset dev-samples/gallery-src/a3.png --asset dev-samples/gallery-src/a4.png \
+  --asset dev-samples/gallery-src/a5.png --asset dev-samples/gallery-src/a6.png \
+  -o /tmp/gallery.capsule
+
+# 自查（app_name=相册、doc_storage=0、assets=6），过了再拷进包：
+sqlite3 /tmp/gallery.capsule \
+  "SELECT value FROM app_meta WHERE key='app_name'; \
+   SELECT count(*) FROM doc_storage; SELECT count(*) FROM app_assets;"
+cp /tmp/gallery.capsule entry/src/main/resources/rawfile/samples/demo-capsule.capsule
 
 # ② 幻灯片（.bento.html）—— **需要一个现成的 bento 文档当模板**
 #    标识图 assets/mark-lian.png 会被 base64 嵌进文档，改图要先重跑这一步
@@ -37,6 +47,27 @@ node ../../tools/make-bento-demo.mjs <任意一个.bento.html>
 
 # ③ 随手记（.html）—— 不需要构建，源就是产物
 ```
+
+## ⚠️ 随包示例**不带预置存档**
+
+2026-10-09 审核打回，原因之一：随包的 电梯游戏 示例首次进入就带着一份存档
+（分数、徽章、人员列表）—— 审核判为「应用含有测试数据」。此后随包 `.capsule`
+一律不带 `--seed`：首次进入没有任何数据记录，`CapsuleImporter` 也不会在卡片
+上显示「带 N 项存档数据」。
+
+`--seed` 那条路（doc_storage → localStorage，只在应用第一次出现时灌）是真实
+存在的能力，验证它用**开发版**：上面 ① 的命令加一行
+
+```bash
+  --seed dev-samples/gallery-src/demo-seed.json
+```
+
+打出来的文件放 `/tmp` 或 `dev-samples/` 里用，**不要拷进 `rawfile/samples/`**。
+
+电梯游戏（`dev-samples/elevator.capsule`）**不再随包** —— 它有游戏性，装在一个
+「工具/效率」分类的容器里会被判「内容与分类不符」（同一次打回的另一条）。
+文件留在 `dev-samples/` 当参考（`doc_storage` 的映射就是照它验证的），
+但任何构建都不要再把它放进 `rawfile/`。
 
 ## ⚠️ 改了内容就要改版本号
 
@@ -79,23 +110,3 @@ NOTICE 块，含 reveal.js / moveable / 两个 OFL 字体）。它**不进这个
 
 想查它能写什么字段（元素类型、`fx` 有哪些动效），用
 `tools/unpack-bento-runtime.mjs` 把运行时解开看。
-
-## `dev-samples/gallery-src/`
-
-相册那套的源（`demo-capsule.html` + 六张图 + 预置存档）。**它曾经是随包的
-`.capsule` 示例**，2026-10-08 换成了电梯游戏 —— 一个有状态能玩的应用比一组
-静态图片更能说明"存档也打包在这个文件里"。
-
-留在这儿是因为它是**唯一**用到 `app_assets`（`.capsule` 内嵌图片）的样例，
-而 `CapsuleImporter` 读 `app_assets` 那段代码是照着它修的。哪天要验那条路径，
-它还在：
-
-```bash
-node ../../tools/pack-capsule.mjs gallery-src/demo-capsule.html \
-  --id capsule.demo.gallery --name "相册" --version 1.0.1 \
-  --asset gallery-src/a1.png --asset gallery-src/a2.png \
-  --asset gallery-src/a3.png --asset gallery-src/a4.png \
-  --asset gallery-src/a5.png --asset gallery-src/a6.png \
-  --seed gallery-src/demo-seed.json \
-  -o /tmp/gallery.capsule
-```

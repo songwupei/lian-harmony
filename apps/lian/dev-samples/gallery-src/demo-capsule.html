@@ -7,18 +7,21 @@
 <!--
   相册 —— 演示 `.capsule` 格式的独有能力：**导入即带内容**。
 
-  这个 .capsule 里有三样东西，导入之后全都在了：
+  这个 .capsule 里有这两样东西，导入之后全都在了：
 
     app_ui       这个界面本身
-    doc_storage  六张图的标题和说明（预置的"存档"）
     app_assets   六张图（BLOB，直接打进包里）
 
   对比一下 `.html` 格式：那个导进来是个空壳，数据要你自己录。
-  `.capsule` 能带着一整套初始内容 —— 教程、模板、样例书，都行。
+
+  doc_storage（预置的"存档"）**随包这一份是空的** —— 首次进入，应用里
+  没有任何数据记录（审核对"自带测试数据"很敏感，而且干净的首次状态才是
+  普通用户看到的样子）。打包时加 `--seed` 可以做一个预置文字的开发版，
+  用来验证 doc_storage → localStorage 那条灌入路径；命令见
+  `sample-src/README.md`。
 
   图片走 `capsule.assets.list()` 拿，每项带一个 `lian://asset/<id>` 的地址，
-  直接当 `<img src>`。文字走 localStorage —— 它由容器托管在应用私有目录里,
-  卸载前一直在，也会跟着同步走。
+  直接当 `<img src>`。
 -->
 <style>
   :root {
@@ -92,10 +95,10 @@
   <div id="content"></div>
 
   <div class="note">
-    <b>这些图和文字是导入时就带进来的。</b><br>
-    图片打在 <code>.capsule</code> 里（<code>app_assets</code> 表），标题存在预置的存档里
-    （<code>doc_storage</code>）。这就是这种格式和普通 <code>.html</code> 的区别 ——
-    那个导进来是个空壳，数据要自己录。
+    <b>这些图是导入时就带进来的。</b><br>
+    图片直接打在 <code>.capsule</code> 里（<code>app_assets</code> 表），不是外链、
+    也不是打开时才去下载。这就是这种格式和普通 <code>.html</code> 的区别 ——
+    那个导进来是个空壳，图片要自己加。
   </div>
 
   <div id="viewer">
@@ -110,7 +113,12 @@
   'use strict';
 
   /*
-   * 预置的存档。键名要和打包时的 `--seed` 对上（见 tools/demo-seed.json）。
+   * 预置的存档（可选）。键名要和打包时的 `--seed` 对上
+   * （见 gallery-src/demo-seed.json）。
+   *
+   * **随包的这一份没有预置数据** —— intro 和 tags 都读不到，下面那段
+   * 说明框就不渲染；只有带 `--seed` 打的开发版才会出现。所以这里所有
+   * 读取都要能接住"键不存在"，不能假定它们一定有。
    *
    * 这里刻意**不做"每张图配一段说明"** —— 容器的 `assets` API 没有把
    * `app_assets.filename` 暴露出来（只给 id / url / mime / bytes），

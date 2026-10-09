@@ -1,4 +1,5 @@
 import { promptAction, router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppFormat, AppManifest, formatLabel } from '../services/AppRegistry';
@@ -11,6 +12,8 @@ import { UpdateResult } from '../services/BentoUpdater';
 import { PackedApp } from '../services/CapsuleExporter';
 import { SaveOutcome } from '../services/FileExporter';
 import { readAllBytes } from '../services/FileAccess';
+import { Privacy } from '../services/Privacy';
+import { openUrl, PRIVACY_URL } from '../services/Links';
 
 const TAG: string = 'Index';
 
@@ -71,6 +74,15 @@ struct Index {
   /** 刚导入的应用 id —— 它会被短暂点亮，然后落回常态 */
   @State litId: string = '';
   /**
+   * 首启隐私门槛的两个状态（弹窗见 privacyGate 那段注释）。
+   *
+   * 两个分开而不是合成一个，是因为**读 preferences 需要时间**：读出来
+   * 之前既不能渲染首页（万一是"没同意"，用户不该看到任何内容），也不能
+   * 弹窗（万一是"同意过"，不该闪一下）。读完了才知道该走哪条路。
+   */
+  @State privacyChecked: boolean = false;
+  @State privacyAgreed: boolean = false;
+  /**
    * 当前是不是深色。
    *
    * 必须是 @State：Theme 是普通类，改它不会触发 UI 重建，按钮上的字就不会变。
@@ -81,6 +93,27 @@ struct Index {
 
   aboutToAppear(): void {
     this.waitForHost(0);
+    this.readPrivacy();
+  }
+
+  /**
+   * 读「隐私政策同意过没有」。**不挡首屏、不等在这里** —— 它毫秒级返回，
+   * 而真正让首屏等待的是容器初始化（`waitForHost` 那 50×100ms 的轮询）。
+   * 两边并发跑，谁慢等谁。
+   */
+  private readPrivacy(): void {
+    const ctx: common.UIAbilityContext =
+      this.getUIContext().getHostContext() as common.UIAbilityContext;
+    Privacy.init(ctx).then(() => {
+      this.privacyAgreed = Privacy.isAgreed();
+      this.privacyChecked = true;
+    }).catch((err: BusinessError) => {
+      // Privacy.init 自己吞异常，这里只兜住"连它都挂了"的情况。
+      // 朝安全方向倒：保持 agreed=false（弹窗再出现一次只是多一次打扰，
+      // 反过来就是 7.5 打回的那条）。
+      this.privacyChecked = true;
+      hilog.error(0x0000, TAG, '读隐私同意状态失败: %{public}s', JSON.stringify(err));
+    });
   }
 
   private waitForHost(attempt: number): void {
@@ -624,7 +657,8 @@ struct Index {
     .justifyContent(FlexAlign.Center)
   }
 
-  build() {
+  @Builder
+  home() {
     Column() {
       this.header()
       this.openButton()
@@ -690,6 +724,143 @@ struct Index {
     .height('100%')
     .backgroundColor(Lacquer.GROUND)
     .padding({ left: Lacquer.GUTTER, right: Lacquer.GUTTER, top: 20 })
+  }
+
+  /**
+   * 首次启动的隐私政策提示（《审核指南》7.5）。
+   *
+   * ## 为什么是一整页，不是普通弹窗
+   *
+   * 7.5 要的是"在首次启动时**以显著方式**提示"。做成能划掉、能点外部关闭的
+   * 软弹窗，等于给了一条"没读过政策就用上应用"的后门。这一页铺满整屏、
+   * 没有关闭路径 —— 只有「同意并继续」和「不同意（退出应用）」。
+   *
+   * ## 三个入口的分量和顺序是刻意的
+   *
+   * 「查看《隐私政策》全文」在最上面、同意之前 —— **读原文必须发生在表态
+   * 之前**，顺序不能反。用系统浏览器打开（和设置页同一条路）：地址栏可见，
+   * 用户能自己核对这是哪个应用的页面。
+   *
+   * 「同意并继续」是唯一的实心按钮，和首页的打开按钮同一形制（漆盒上的
+   * 铜扣）；「不同意」是描边、次级色 —— 分量轻一档但同样看得见。
+   *
+   * 摘要和设置页「隐私」一节、线上完整版是同一内容的三份副本，
+   * 改一处要想着另外两处（services/Privacy 的注释里也是这么写的）。
+   */
+  @Builder
+  privacyGate() {
+    Column() {
+      Column() {
+        Text('隐私政策提示')
+          .fontSize(Lacquer.SIZE_NAME)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Lacquer.INK)
+          .width('100%')
+
+        Text('欢迎使用「奁 lián」。开始之前，请阅读并同意《隐私政策》。')
+          .fontSize(Lacquer.SIZE_BODY)
+          .lineHeight(22)
+          .fontColor(Lacquer.INK)
+          .width('100%')
+          .margin({ top: 12 })
+
+        Text('· 不收集任何个人信息：没有账号、没有统计、没有崩溃上报，' +
+          '也没有属于奁的服务器\n\n' +
+          '· 你导入的文件和它们的全部数据只存在这台设备上\n\n' +
+          '· 联网只有两处：「更新 bento 运行时」（点了才下载）和' +
+          '「网盘同步」（要你自己配置，不配就不会发生）')
+          .fontSize(13)
+          .lineHeight(21)
+          .fontColor(Lacquer.INK_MUTED)
+          .width('100%')
+          .margin({ top: 12 })
+
+        Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+          .margin({ top: 16, bottom: 2 })
+        Row() {
+          Text('查看《隐私政策》全文')
+            .fontSize(Lacquer.SIZE_BODY)
+            .fontColor(Lacquer.GILT)
+            .layoutWeight(1)
+          Text('›')
+            .fontSize(18)
+            .fontColor(Lacquer.INK_FAINT)
+        }
+        .width('100%')
+        .padding({ top: 12, bottom: 12 })
+        .onClick(() => {
+          openUrl(this.getUIContext().getHostContext() as common.UIAbilityContext,
+            PRIVACY_URL);
+        })
+
+        Row() {
+          Text('同意并继续')
+            .fontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Lacquer.INK)
+            .letterSpacing(0.4)
+        }
+        .width('100%')
+        .height(50)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(Lacquer.ACCENT)
+        .borderRadius(Lacquer.RADIUS_PILL)
+        .onClick(() => {
+          Privacy.agree();
+          this.privacyAgreed = true;
+        })
+
+        Row() {
+          Text('不同意')
+            .fontSize(15)
+            .fontColor(Lacquer.INK_MUTED)
+        }
+        .width('100%')
+        .height(48)
+        .justifyContent(FlexAlign.Center)
+        .borderRadius(Lacquer.RADIUS_PILL)
+        .border({ width: 1, color: Lacquer.HAIRLINE })
+        .margin({ top: 10 })
+        .onClick(() => {
+          const ctx: common.UIAbilityContext =
+            this.getUIContext().getHostContext() as common.UIAbilityContext;
+          ctx.terminateSelf().catch((err: BusinessError) => {
+            hilog.error(0x0000, TAG, '退出失败: %{public}s', JSON.stringify(err));
+          });
+        })
+      }
+      .width('100%')
+      .padding(20)
+      .backgroundColor(Lacquer.SURFACE)
+      .borderRadius(Lacquer.RADIUS_PANEL)
+      .border({ width: 1, color: Lacquer.HAIRLINE })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .padding({ left: Lacquer.GUTTER, right: Lacquer.GUTTER })
+    .backgroundColor(Lacquer.GROUND)
+  }
+
+  build() {
+    /*
+     * 首启隐私门槛的分流（服务见 services/Privacy，弹窗见 privacyGate）。
+     *
+     * 没读完（`Checked` 还是 false）时不渲染任何内容，只铺一块漆底色 ——
+     * 读 preferences 是毫秒级的，正常路径几乎看不见这一帧；而它挡住的
+     * 是"读出来是没同意、用户却已经看到甚至点到了首页"这种时序漏洞。
+     * 同意过的人下一帧就进 home()，背景色本来就是同一块漆底，没有跳变。
+     */
+    if (!this.privacyChecked) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(Lacquer.GROUND)
+    } else if (!this.privacyAgreed) {
+      this.privacyGate()
+    } else {
+      this.home()
+    }
   }
 }
 
