@@ -576,7 +576,7 @@
   /**
    * 把 window.localStorage 换成走容器的实现 —— 让**老一代应用**零改动就能持久化。
    *
-   * 现有的 `.capsule` 应用（电梯小司机就是）不调 window.capsule，用的是
+   * 现有的老一代 `.capsule` 应用不调 window.capsule，用的是
    * `localStorage.setItem(KEY, JSON.stringify(state))`。桌面版 Capsule 把这些
    * 内容存进 .capsule 的 doc_storage 表；这里存进 RDB 的 capsule_localstorage。
    *
