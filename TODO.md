@@ -36,10 +36,17 @@
 
 ### 1.0.1 提审前还要做的
 
-- [ ] 出市场包：`~/harmony/bin/release.sh lian market` → `releases/1.0.1/`
+- [x] 出市场包：`releases/1.0.1/奁-1.0.1.app`（1451022 字节，release 编译 +
+      验签通过，BUILD.json `gitDirty: false`）
 - [ ] 重拍截图 01 首页 / 02 相册运行 / 03 长按菜单 / 06 权限
       （旧四张里有电梯游戏；04/05/07 没动，仍有效）
 - [ ] AGC：应用名称改成 `奁 lián`，上传 1.0.1，提审
+
+出包后整包复核（2026-10-09）：包内 `versionName 1.0.1 / versionCode 1000001`；
+随包相册 `doc_storage=0`、`app_assets=6`，md5 与仓库源一致；全包搜
+「电梯 / 小司机 / 游戏」均无匹配；`privacy.agreed` 与「同意并继续」出现在
+`modules.abc` —— 门槛真的编进去了。`~/harmony/bin/store-check.sh lian`
+→ 没有硬伤。
 
 ---
 
