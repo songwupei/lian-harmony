@@ -26,6 +26,10 @@
   不带 seed、开发版怎么打（加 `--seed`，产物只放 `/tmp` 或 `dev-samples/`）。
 - 相册 `demo-capsule.html` 里「文字是预置的」那两处文案一起改了 —— 不带
   seed 时那段说明根本不渲染，留着就是错的。
+- 顺带移出**内置示例「清单」**（`rawfile/apps/com.example.demo`，首启由
+  `AppRegistry` 铺进沙箱）：审核没点名，但占位文字带「测 $gte」、有
+  `#diag` 调试区、描述是「演示三个 API」，同属开发痕迹。源码留
+  `dev-samples/builtin-demo/`。
 - 打回当天工作区里 `entry/oh_modules/lianSync` 软链接被外部同步工具吞掉了
   （编译报 `Cannot find module 'lianSync'` 才暴露），`ohpm install` 恢复；
   三个脚本的 exec 位也被吞过，`chmod +x` 恢复。**工程在 Nutstore 同步目录
@@ -55,8 +59,9 @@
 全文」→ 系统浏览器打开公开页。证据截图在
 `~/harmony/apps/lian/store/evidence/`。
 
-> 模拟器沙箱里留着旧开发会话导入的 `com.example.demo`（首页「示例·清单」），
-> 与随包内容无关，仅此一台模拟器上有。
+> 注：首启首页出现过「示例·清单」—— 它不是旧会话残留，是**随包内置示例**
+> （`rawfile/apps/com.example.demo`）。该示例随后从 1.0.1 移出随包（见上）；
+> 设备上已铺下的旧副本不会自动消失，长按移除即可 —— 和电梯游戏同一处理。
 
 ---
 

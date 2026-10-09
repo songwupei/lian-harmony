@@ -69,6 +69,13 @@ node ../../tools/make-bento-demo.mjs <任意一个.bento.html>
 文件留在 `dev-samples/` 当参考（`doc_storage` 的映射就是照它验证的），
 但任何构建都不要再把它放进 `rawfile/`。
 
+内置示例「清单」（`dev-samples/builtin-demo/`）**也不再随包**。它从第一版容器
+就在（躺在 `rawfile/apps/com.example.demo/`，首启由 `AppRegistry` 铺进沙箱），
+审核没点名，但通身是开发痕迹：占位文字写「优先级（数字，测 $gte）」、有个
+`#diag` 调试输出区、描述是「演示 collection / assets / meta 三个 API」。
+2026-10-09 移出随包，源码留 `dev-samples/builtin-demo/`。`rawfile/apps/`
+目录随之消失 —— `seedBuiltins` 把「没有内置应用」当正常情况（安静返回）。
+
 ## ⚠️ 改了内容就要改版本号
 
 同步引擎对齐应用本体时**先比内容指纹**（manifest 里的 `contentHash`，

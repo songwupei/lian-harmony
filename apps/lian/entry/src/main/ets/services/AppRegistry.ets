@@ -168,14 +168,23 @@ export class AppRegistry {
    *
    * 版本比较是必须的：没有它的话，改了内置应用重新装机也不会生效
    * （目标已存在就跳过），调试时会得到一个"代码明明改了却没变化"的假象。
+   *
+   * 1.0.1 起包里**没有**内置应用（唯一的「清单」示例移出随包，见
+   * `sample-src/README.md`）—— `rawfile/apps` 不存在时安静返回，那不是错误。
    */
   async seedBuiltins(): Promise<void> {
     const root: string = this.appsDir();
     if (!fs.accessSync(root)) {
       fs.mkdirSync(root, true);
     }
+    let top: string[] = [];
     try {
-      const top: string[] = await this.context.resourceManager.getRawFileList('apps');
+      top = await this.context.resourceManager.getRawFileList('apps');
+    } catch (err) {
+      // 包里没有 rawfile/apps = 这个包不带内置应用。1.0.1 起这是常态。
+      return;
+    }
+    try {
       for (let i = 0; i < top.length; i++) {
         const appId: string = top[i];
         const dest: string = `${root}/${appId}`;

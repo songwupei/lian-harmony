@@ -187,8 +187,8 @@ lian-app/
     │   └── pages/                Index(首页) / AppRunner(Web宿主)
     └── entry/src/main/resources/rawfile/
         ├── v1/                   design-system.css / capsule-shim.js
-        ├── apps/com.example.demo/ 内置示例（清单应用）
-        └── samples/elevator.capsule  ← 随包的 .capsule 示例
+        └── samples/              随包示例（相册 / bento / 随手记）
+                                  —— 都不带预置存档；不带内置应用
 ```
 
 ★ = 中断点相关的文件。
