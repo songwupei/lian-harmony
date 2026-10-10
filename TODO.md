@@ -86,8 +86,13 @@
 
 ### 1.0.2 提交前还要做的
 
-- [ ] 出包时工作区未提交（`gitDirty: true`）—— 先 commit 再重跑
-      `bin/release.sh lian market`，让 BUILD.json 的 commit 能还原源码
+- [x] commit `0f84c62` + 在 harmony-new 重出市场包（2026-10-10 17:53）——
+      终版：`apps/lian/releases/1.0.2/奁-1.0.2.app`（1444749 字节，
+      sha256 `7b838e26…`，BUILD.json `gitDirty: false`）。早前在 `~/harmony`
+      打的那份（dirty）已删，避免两份同版本包
+- [x] 终版包复验：`versionCode 1000002`、示例 md5 未变、`modules.abc` 含
+      `retired.samples.cleaned`；**全新安装**（卸载重装同一个 hap）→ 隐私门槛 →
+      首页 3 件（证据：`store/evidence/1.0.2-全新安装首页-三个示例.png`）
 - [ ] AGC 上传 1.0.2 提审（versionCode 1000002 > 1000001 ✓）。上传软件包时
       使用场景选**「测试和正式上架」**，别选「仅测试」—— 3.4 的
       「请提交正式版本」也指向这里
