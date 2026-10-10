@@ -84,6 +84,41 @@
 > 里记这个状态，与 `~/.cache/Huawei/Emulator26.0/.emu_config`（10-03 已同意过）
 > 是两个文件。已在两处都置为 agree。
 
+### 随包示例换血：相册 → Todo List（2026-10-10，同日）
+
+随包 `.capsule` 示例从「相册」换成桌面版 Capsule 导出的「Todo List」
+（记录型应用，比图片更贴"数据落在沙箱里"这件事）。
+
+**顺带修了一个真问题：`.capsule` 的导入不读 `doc_records`。** 导出路径
+是写的（`CapsuleExporter`），导入路径却丢掉 —— 往返丢数据，桌面版导出的
+演示应用（Todo List / Recipe Book / Expenses Tracker）导进奁全是空壳。
+`RdbManager` 的表注释早就写着「导入 .capsule 时可以直接搬行」，这次兑现：
+新增 `importBundleRecords`，行只在不存在时插（`INSERT OR IGNORE`，和资产
+同约定），集合名过 `assertCollectionName` 校验，卡片描述相应变成
+「带 N 条记录」。
+
+- 新工具 `tools/make-todo-sample.mjs`：从导出的原件（`sample-src/todo-src/`）
+  打随包示例 —— 默认删记录、删 `ai` 权限声明、删界面里的 AI 按钮
+  （奁没有 AI 能力，不给"按了只会报不可用"的按钮）；`--keep-records`
+  出验证版。三处删改都有断言钉住模板，模板一变就报错退出
+- `RetiredSamples` 名单加「相册」（`capsule.app-005b7f71`）—— 老设备
+  升级时清退（数据保留）
+- `RetiredSamples` 旗标改为**每条一个**（`retired.cleaned.<appId>`）：
+  整张名单一个旗标有洞 —— 往名单里加条目时，已经扫过的设备不会重扫
+- 商店截图 01/02/03 重拍（旧三张里还有相册）
+
+验证（模拟器 `lian_test`，release 真包）：
+
+| 版本 | 结果 |
+|---|---|
+| 带记录的验证版 | `首次导入 … 记录 4 条`；进应用看到 4 条待办 + "3 items left"、无 ✨；「相册」被清退（日志 + 首页消失） |
+| 出货版（不带记录） | 全新安装 → 门槛 → 首页三件（Todo List / 三种格式 / 随手记，卡片「Capsule 应用」）→ 进应用空列表（"No tasks found"）；手工加 3 条待办，落盘与渲染都正常 |
+
+> 顺带确认了一条悬案：`Theme.ets` 里"ArkWeb 吃不吃 `setColorMode`"——
+> **不吃**。容器切深色后，Web 内容里的 `prefers-color-scheme` 仍报 light
+> （系统色模式也不变），截图 02 因此是深色容器 + 浅色内容。要修得给
+> Web 组件配 `darkMode()`，是另一件事，这次不动。
+
 ### 1.0.2 提交前还要做的
 
 - [x] commit `0f84c62` + 在 harmony-new 重出市场包（2026-10-10 17:53）——

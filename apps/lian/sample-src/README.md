@@ -7,10 +7,11 @@
 ```
 apps/lian/
 ├── entry/src/main/resources/rawfile/samples/   ← 打进 HAP，用户装完就看得到
-│   ├── demo-capsule.capsule      相册
+│   ├── demo-todo.capsule         Todo List
 │   ├── demo-bento.bento.html     奁 · 三种格式
 │   └── demo-html.html            随手记 · .html 示例
 ├── sample-src/          ← 源（这份说明）
+│   └── todo-src/Todo List.capsule   桌面版 Capsule 导出的原件（别改）
 └── dev-samples/         ← 开发时的参考，**不进包**
 ```
 
@@ -18,28 +19,34 @@ apps/lian/
 
 | 格式 | 示例 | 演示的是 |
 |---|---|---|
-| `.capsule` | 相册 | 界面 + 图片打包在一个文件里（`app_assets` 内嵌，导入即带内容）。首启**不带存档**，卡片显示「Capsule 应用」 |
+| `.capsule` | Todo List | 界面 + **结构化记录**（`doc_records` 的集合）打包在一个文件里，导入即恢复。随包这份**不带记录**，首启是空列表，卡片显示「Capsule 应用」 |
 | `.bento.html` | 奁 · 三种格式 | 文档自带编辑器运行时，打开就是成品 |
 | `.html` | 随手记 | 同一个文件两种身份 —— 浏览器里是网页，拖进奁里是应用 |
+
+> 相册（2026-10-09 到 2026-10-10 之间随过包）已换成 Todo List —— 记录型
+> 应用比图片更贴奁的"数据落在沙箱里"这件事。相册的源仍在
+> `dev-samples/gallery-src/`，重新打包的命令见 git 历史。
 
 ## 重新生成
 
 ```bash
 cd apps/lian
 
-# ① 相册（.capsule）—— 从 gallery-src 重打；**不带 --seed**（理由见下一节）
-node ../../tools/pack-capsule.mjs dev-samples/gallery-src/demo-capsule.html \
-  --id capsule.demo.gallery --name "相册" --version 1.0.1 \
-  --asset dev-samples/gallery-src/a1.png --asset dev-samples/gallery-src/a2.png \
-  --asset dev-samples/gallery-src/a3.png --asset dev-samples/gallery-src/a4.png \
-  --asset dev-samples/gallery-src/a5.png --asset dev-samples/gallery-src/a6.png \
-  -o /tmp/gallery.capsule
+# ① Todo List（.capsule）—— 从桌面版 Capsule 导出的原件重打。
+#    **默认删 doc_records**（随包示例不带预置数据，理由见下一节）、
+#    删 app_permissions 的 ai 声明，并清掉界面里的 AI 按钮（奁没有 AI 能力）。
+node ../../tools/make-todo-sample.mjs "sample-src/todo-src/Todo List.capsule" \
+  -o entry/src/main/resources/rawfile/samples/demo-todo.capsule
 
-# 自查（app_name=相册、doc_storage=0、assets=6），过了再拷进包：
-sqlite3 /tmp/gallery.capsule \
+# 自查（app_name=Todo List、doc_records=0、app_permissions=0），过了才算数：
+sqlite3 entry/src/main/resources/rawfile/samples/demo-todo.capsule \
   "SELECT value FROM app_meta WHERE key='app_name'; \
-   SELECT count(*) FROM doc_storage; SELECT count(*) FROM app_assets;"
-cp /tmp/gallery.capsule entry/src/main/resources/rawfile/samples/demo-capsule.capsule
+   SELECT count(*) FROM doc_records; SELECT count(*) FROM app_permissions;"
+
+#    验证"记录搬运"那条路（doc_records → RDB 集合）用带记录的版本，
+#    产物只进模拟器，**不要拷进 rawfile/**：
+#      node ../../tools/make-todo-sample.mjs "sample-src/todo-src/Todo List.capsule" \
+#        --keep-records -o /tmp/demo-todo-withrecords.capsule
 
 # ② 幻灯片（.bento.html）—— **需要一个现成的 bento 文档当模板**
 #    标识图 assets/mark-lian.png 会被 base64 嵌进文档，改图要先重跑这一步
@@ -48,21 +55,20 @@ node ../../tools/make-bento-demo.mjs <任意一个.bento.html>
 # ③ 随手记（.html）—— 不需要构建，源就是产物
 ```
 
-## ⚠️ 随包示例**不带预置存档**
+## ⚠️ 随包示例**不带预置数据**（存档和记录都不带）
 
 2026-10-09 审核打回，原因之一：随包的 电梯游戏 示例首次进入就带着一份存档
-（分数、徽章、人员列表）—— 审核判为「应用含有测试数据」。此后随包 `.capsule`
-一律不带 `--seed`：首次进入没有任何数据记录，`CapsuleImporter` 也不会在卡片
-上显示「带 N 项存档数据」。
+（分数、徽章、人员列表）—— 审核判为「应用含有测试数据」（3.4，两轮同因）。
+此后随包 `.capsule` 一律**不带预置数据**：
 
-`--seed` 那条路（doc_storage → localStorage，只在应用第一次出现时灌）是真实
-存在的能力，验证它用**开发版**：上面 ① 的命令加一行
+- `doc_storage`（存档）不带 —— 打相册那种示例时就是"不带 `--seed`"
+- `doc_records`（结构化记录）不带 —— `make-todo-sample.mjs` 默认删，
+  首启是空列表；卡片描述也不会出现「带 N 条记录」
 
-```bash
-  --seed dev-samples/gallery-src/demo-seed.json
-```
-
-打出来的文件放 `/tmp` 或 `dev-samples/` 里用，**不要拷进 `rawfile/samples/`**。
+两条路的**能力**都是真实存在的（doc_storage → localStorage、doc_records →
+集合，都只在应用第一次出现时灌），验证它们用**开发版**：相册加
+`--seed <seed.json>`、Todo List 加 `--keep-records`。产物只放 `/tmp` 或
+`dev-samples/`，**不要拷进 `rawfile/samples/`**。
 
 电梯游戏（`dev-samples/elevator.capsule`）**不再随包** —— 它有游戏性，装在一个
 「工具/效率」分类的容器里会被判「内容与分类不符」（同一次打回的另一条）。
@@ -88,7 +94,8 @@ appId 加进 `services/RetiredSamples.ets` 的 `RETIRED` 名单**，容器首启
 的值，别现算 —— `.capsule` 的 id 是 `capsule.app-` + 应用名 djb2，现算出来
 的未必等于旧设备上的目录名（`RetiredSamples` 文件头有详细说明）。
 
-从未出过市场的开发期示例（如 0.1.x 那四种 HTML）不用登记。
+从未出过市场的开发期示例（如 0.1.x 那四种 HTML）不用登记。目前名单里
+三条：电梯游戏（1.0.0）、相册（1.0.1 / 1.0.2）、内置「示例 · 清单」（≤1.0.0）。
 
 ## ⚠️ 改了内容就要改版本号
 

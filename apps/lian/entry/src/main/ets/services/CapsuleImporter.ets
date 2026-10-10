@@ -4,7 +4,7 @@ import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppFormat, AppRegistry } from './AppRegistry';
 import { LocalStorageApi } from '../bridge/LocalStorageApi';
-import { ASSETS_TABLE, RdbManager, rdbRootOf } from '../db/RdbManager';
+import { ASSETS_TABLE, DOC_RECORDS, RdbManager, assertCollectionName, rdbRootOf } from '../db/RdbManager';
 import { WriteBatcher } from '../db/WriteBatcher';
 import { nowIso } from '../bridge/IdGen';
 import { copyInto, explainFsError } from './FileAccess';
@@ -17,6 +17,36 @@ interface BundleAsset {
   filename: string;
   mime: string;
   bytes: Uint8Array;
+}
+
+/**
+ * `.capsule` 里的一条结构化记录（`doc_records` 表的一行）。
+ *
+ * 桌面版的表是 `(collection, _id, data_json)` 复合主键 —— 和容器 RDB 里
+ * `doc_records` 的前三列一一对应（RdbManager 的表就是照它设计的，
+ * 注释原话「导入 .capsule 时可以直接搬行」）。
+ */
+interface CapsuleRecord {
+  collection: string;
+  id: string;
+  dataJson: string;
+}
+
+/**
+ * 首页卡片上的那句话：这个 `.capsule` 带了多少东西。
+ *
+ * 只报**非零**的部分 —— "带 0 项存档、4 条记录" 里的零头是噪音。
+ * 两样都没有就不提，回到只指代格式的「Capsule 应用」。
+ */
+function describeBundle(storageKeys: number, recordCount: number): string {
+  const parts: string[] = [];
+  if (storageKeys > 0) {
+    parts.push(`${storageKeys} 项存档`);
+  }
+  if (recordCount > 0) {
+    parts.push(`${recordCount} 条记录`);
+  }
+  return parts.length > 0 ? `带 ${parts.join('、')}` : 'Capsule 应用';
 }
 
 /**
@@ -280,6 +310,7 @@ export class CapsuleImporter {
           message: '这个 .capsule 里没有可用的界面（app_ui 没有 is_active=1 的行）' };
       }
       const storage: Map<string, string> = await this.readKeyValue(store, 'doc_storage');
+      const records: CapsuleRecord[] = await this.readCapsuleRecords(store);
 
       // 4. .capsule 里没有 id 字段，用应用名派生一个稳定的。
       //    同一个应用反复导入会得到同一个 id，数据不会分裂成两份。
@@ -299,9 +330,7 @@ export class CapsuleImporter {
         version: version,
         entry: 'index.html',
         // 描述会显示在首页卡片上，保持短 —— 来源信息对用户没什么意义
-        description: storage.size > 0
-          ? `带 ${storage.size} 项存档数据`
-          : 'Capsule 应用',
+        description: describeBundle(storage.size, records.length),
         format: AppFormat.CAPSULE,
         importedAt: nowIso(),
         /*
@@ -333,6 +362,15 @@ export class CapsuleImporter {
        * 字节随应用版本走（每次重铺），行只在不存在时插。
        */
       const assetCount: number = await this.importBundleAssets(appId, store);
+      /*
+       * 5.6 随包的结构化记录（`doc_records`）→ RDB 的集合同名表。
+       *
+       * 和资产同一条约定：行只在不存在时插（importBundleRecords 里那段）。
+       * 之前这一步是缺的 —— 导出路径写记录（CapsuleExporter）、导入路径
+       * 不读，结果是带记录的 `.capsule`（桌面版 Capsule 的演示应用、
+       * 从别的设备导出的应用）导进来数据全丢。
+       */
+      const recordCount: number = await this.importBundleRecords(appId, records);
 
       let seeded: number = 0;
       if (isFirstImport) {
@@ -346,15 +384,17 @@ export class CapsuleImporter {
           }
         }
         hilog.info(0x0000, TAG,
-          '首次导入 %{public}s → %{public}s（存储键 %{public}d 个，资产 %{public}d 张）',
-          sourceLabel, appId, seeded, assetCount);
+          '首次导入 %{public}s → %{public}s（存储键 %{public}d 个，资产 %{public}d 张，记录 %{public}d 条）',
+          sourceLabel, appId, seeded, assetCount, recordCount);
       } else {
-        hilog.info(0x0000, TAG, '更新已有应用 %{public}s → %{public}s (保留用户数据)',
-          sourceLabel, appId);
+        hilog.info(0x0000, TAG,
+          '更新已有应用 %{public}s → %{public}s (保留用户数据，记录 %{public}d 条)',
+          sourceLabel, appId, recordCount);
       }
+      const carried: string = describeBundle(seeded, recordCount);
       return { ok: true, appId: appId, name: name,
         message: isFirstImport
-          ? `已导入「${name}」v${version}，带 ${seeded} 条数据`
+          ? `已导入「${name}」v${version}${carried === 'Capsule 应用' ? '' : '，' + carried}`
           : `已更新「${name}」v${version}，数据保留` };
     } catch (err) {
       // 走到这里说明文件已经复制进来了，失败在解析阶段 —— 所以措辞是
@@ -481,6 +521,82 @@ export class CapsuleImporter {
    * 行**只在不存在时插**（`INSERT OR IGNORE`）。用 INSERT 的话，重导会把用户
    * 已经删掉的那条记录复活；用 UPDATE 的话，会把删除标记抹掉。两条都不对。
    */
+  /**
+   * 读 `.capsule` 的 `doc_records` 表。
+   *
+   * 表不存在（老 `.capsule` 没有这张表、或空库）时返回空数组而不是抛 ——
+   * 和 `readKeyValue` 同一条约定：缺一张表是常态，不是错误。
+   */
+  private async readCapsuleRecords(store: relationalStore.RdbStore): Promise<CapsuleRecord[]> {
+    const out: CapsuleRecord[] = [];
+    try {
+      const rs: relationalStore.ResultSet =
+        await store.querySql(`SELECT collection, _id, data_json FROM ${DOC_RECORDS}`);
+      try {
+        while (rs.goToNextRow()) {
+          out.push({
+            collection: rs.getString(rs.getColumnIndex('collection')),
+            id: rs.getString(rs.getColumnIndex('_id')),
+            dataJson: rs.getString(rs.getColumnIndex('data_json'))
+          });
+        }
+      } finally {
+        rs.close();
+      }
+    } catch (err) {
+      hilog.debug(0x0000, TAG, '读 doc_records 失败（可能没有这张表）: %{public}s',
+        JSON.stringify(err));
+    }
+    return out;
+  }
+
+  /**
+   * 把 `.capsule` 的结构化记录搬进 RDB 的集合。
+   *
+   * ## 行只在不存在时插（`INSERT OR IGNORE`）
+   *
+   * 和资产同一条约定，理由也一样：记录**属于应用**。应用删掉一条（软删除
+   * 留墓碑）之后，下一次重导不能把它复活，也不能把墓碑抹掉。`_id` 是
+   * 记录自己的，所以"不存在"是按 `(appId, collection, _id)` 判断 ——
+   * 应用自己新建的记录用新 id，不会和随包的撞。
+   *
+   * `_created_at` / `_updated_at` 用**导入时刻**：`.capsule` 的表只有
+   * `(collection, _id, data_json)` 三列，没有时间列可搬（记录自己的 JSON
+   * 里可能带着它自己的时间字段，那是应用的数据，原样进 `data_json`）。
+   *
+   * ## 集合名要过校验
+   *
+   * 和 `CollectionApi.checkCollection` 同一套规则 —— 桌面版导出时若带了
+   * 非法名（或保留前缀），跳过这一条并记警告，不让整个导入失败：
+   * 一条奇怪的记录不值得让用户丢一个应用。
+   */
+  private async importBundleRecords(appId: string,
+    records: CapsuleRecord[]): Promise<number> {
+    if (records.length === 0) {
+      return 0;
+    }
+    const now: string = nowIso();
+    let imported: number = 0;
+    for (let i = 0; i < records.length; i++) {
+      const r: CapsuleRecord = records[i];
+      try {
+        assertCollectionName(r.collection);
+      } catch (err) {
+        hilog.warn(0x0000, TAG, '跳过非法集合名的记录: %{public}s / %{public}s',
+          r.collection, r.id);
+        continue;
+      }
+      await this.batcher.submit(
+        `INSERT OR IGNORE INTO ${DOC_RECORDS} ` +
+        `(app_id, collection, _id, _created_at, _updated_at, _deleted, data_json) ` +
+        `VALUES (?, ?, ?, ?, ?, 0, ?)`,
+        [appId, r.collection, r.id, now, now, r.dataJson]);
+      imported++;
+    }
+    await this.batcher.flush();   // 不 flush 的话应用马上打开会读不到
+    return imported;
+  }
+
   private async importBundleAssets(appId: string,
     store: relationalStore.RdbStore): Promise<number> {
     const assets: BundleAsset[] = await this.readBundleAssets(store);

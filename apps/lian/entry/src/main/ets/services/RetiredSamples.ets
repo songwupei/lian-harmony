@@ -27,16 +27,21 @@ const KEY: string = 'retired.samples.cleaned';
  *    （见 `AppRegistry.remove` 的注释）。审核看到的是首页卡片，代码没了
  *    卡片就没了；万一用户真在里面玩出过成绩，重新导入同名 `.capsule`
  *    会得到同一个 appId（id 由应用名派生），存档原样回来。
- * 2. **只扫一次**（preferences 记旗标）。不记的话，用户以后自己再导入
- *    电梯游戏，下次冷启就被这里悄悄吃掉 —— 那才是真的数据事故。
+ * 2. **每条只处理一次**（preferences 按 appId 记旗标）。不记的话，用户
+ *    以后自己再导入电梯游戏，下次冷启就被这里悄悄吃掉 —— 那才是真的
+ *    数据事故。
  *
  * ## 清单的收录规则
  *
- * 只收**随过已提交市场的构建**的示例 —— 目前是 1.0.0 的「电梯游戏」
- * （`samples/demo-capsule.capsule`）与内置「示例 · 清单」
+ * 只收**随过已提交市场的构建**的示例（含被打回的版本）—— 目前三条：
+ * 1.0.0 的「电梯游戏」与 1.0.1 / 1.0.2 的「相册」（同一个
+ * `samples/demo-capsule.capsule` 文件名换过两次内容）、内置「示例 · 清单」
  * （`rawfile/apps/com.example.demo`）。0.1.x 开发期随过包的四种 HTML 示例
  * （海报 / 便签 / 看板 / 发票）从未出过市场，留在设备上的长按移除即可，
  * 不在这里代劳 —— 免得动到用户自己导入的同名应用。
+ *
+ * **示例退出随包时，把它的 appId 加进 `RETIRED`** —— 移出包 ≠ 从设备上
+ * 消失，这条规则和 `sample-src/README.md` 里那段是同一件事。
  *
  * `name` 是护栏：appId 撞上了但名字对不上，说明那是用户自己导入的另一个
  * 应用，跳过。
@@ -56,6 +61,7 @@ interface RetiredSample {
 
 const RETIRED: RetiredSample[] = [
   { appId: 'capsule.app-81ff9308', name: '电梯游戏', shippedIn: '1.0.0 的 samples/demo-capsule.capsule' },
+  { appId: 'capsule.app-005b7f71', name: '相册', shippedIn: '1.0.1 / 1.0.2 的 samples/demo-capsule.capsule' },
   { appId: 'com.example.demo', name: '示例 · 清单', shippedIn: '≤1.0.0 的 rawfile/apps/' }
 ];
 
@@ -67,61 +73,73 @@ const RETIRED: RetiredSample[] = [
  */
 export class RetiredSamples {
   /**
-   * 扫一遍。返回被清掉的名字（空数组 = 本来就没有遗留，或者已经清过了）。
+   * 扫一遍。返回被清掉的名字（空数组 = 本来就没有遗留，或者都已经清过了）。
    * **不抛异常** —— 清退失败只记日志、不记旗标，下次冷启再试一遍即可，
    * 不值得让启动流程挂掉。
+   *
+   * 旗标是**每个条目一个**（`retired.cleaned.<appId>`），不是整张名单一个。
+   * 整张一个的写法踩过一次：往名单里加「相册」时才发现，已经扫过一遍的设备
+   * 不会因为名单变长而重扫 —— 新加的条目在那些设备上永远清不掉。按条目记，
+   * 名单以后怎么长都不漏。
    */
   static async sweep(context: common.Context, registry: AppRegistry): Promise<string[]> {
     const removed: string[] = [];
     let store: preferences.Preferences | null = null;
     try {
       store = await preferences.getPreferences(context, { name: STORE });
-      const done: preferences.ValueType = await store.get(KEY, false);
-      if (done === true) {
-        return removed;   // 已经扫过了。用户此后自己导入的同名应用不受影响
-      }
     } catch (err) {
       // 旗标读不出来 = 当作没扫过。朝"再扫一遍"的方向倒：扫是幂等的，
       // 而漏扫的代价是审核再打回一次
-      hilog.error(0x0000, TAG, '读清退旗标失败，按未清退处理: %{public}s', JSON.stringify(err));
+      hilog.error(0x0000, TAG, '打开设置库失败，按未清退处理: %{public}s', JSON.stringify(err));
       store = null;
     }
 
-    let failed: number = 0;
     for (let i = 0; i < RETIRED.length; i++) {
       const s: RetiredSample = RETIRED[i];
-      const m: AppManifest | null = registry.readManifest(s.appId);
-      if (m === null) {
-        continue;   // 沙箱里没有 —— 没装过旧版本，常见情况
+      const key: string = `${KEY}.${s.appId}`;
+
+      if (store !== null) {
+        try {
+          const done: preferences.ValueType = await store.get(key, false);
+          if (done === true) {
+            continue;   // 这一条处理过了。用户此后自己导入的同名应用不受影响
+          }
+        } catch (err) {
+          // 读失败 = 当作没处理过，继续往下走（重复清退是幂等的）
+          hilog.error(0x0000, TAG, '读清退旗标失败: %{public}s', JSON.stringify(err));
+        }
       }
-      if (m.name !== s.name) {
+
+      const m: AppManifest | null = registry.readManifest(s.appId);
+      if (m !== null && m.name !== s.name) {
         hilog.warn(0x0000, TAG,
           'id %{public}s 上的应用叫「%{public}s」而不是「%{public}s」—— 像是用户自己导入的，跳过',
           s.appId, m.name, s.name);
-        continue;
-      }
-      try {
-        if (registry.remove(s.appId)) {
-          removed.push(m.name);
-          hilog.info(0x0000, TAG, '已清退旧随包示例「%{public}s」（%{public}s，数据保留）',
-            m.name, s.shippedIn);
+      } else if (m !== null) {
+        try {
+          if (registry.remove(s.appId)) {
+            removed.push(m.name);
+            hilog.info(0x0000, TAG, '已清退旧随包示例「%{public}s」（%{public}s，数据保留）',
+              m.name, s.shippedIn);
+          }
+        } catch (err) {
+          // 目录删到一半抛了 —— 不记旗标，下次冷启重试
+          hilog.error(0x0000, TAG, '清退「%{public}s」失败: %{public}s',
+            s.name, JSON.stringify(err));
+          continue;
         }
-      } catch (err) {
-        failed++;
-        hilog.error(0x0000, TAG, '清退「%{public}s」失败: %{public}s',
-          s.name, JSON.stringify(err));
       }
-    }
+      // 走到这里：要么本来就不存在，要么已清掉，要么名字对不上（故意的）。
+      // 三种都算"这一条归位"，记旗标，不再重复检查。
 
-    // 有失败的（目录删到一半抛了）就不记旗标 —— 下次冷启重试。
-    // 其余情况（不存在、名字对不上、删除成功）都算这一项已经归位。
-    if (store !== null && failed === 0) {
-      try {
-        await store.put(KEY, true);
-        await store.flush();
-      } catch (err) {
-        // 旗标写不进去只是下次多扫一遍，无副作用
-        hilog.error(0x0000, TAG, '写清退旗标失败: %{public}s', JSON.stringify(err));
+      if (store !== null) {
+        try {
+          await store.put(key, true);
+          await store.flush();
+        } catch (err) {
+          // 旗标写不进去只是下次多扫一遍，无副作用
+          hilog.error(0x0000, TAG, '写清退旗标失败: %{public}s', JSON.stringify(err));
+        }
       }
     }
     return removed;
