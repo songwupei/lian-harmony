@@ -76,6 +76,20 @@ node ../../tools/make-bento-demo.mjs <任意一个.bento.html>
 2026-10-09 移出随包，源码留 `dev-samples/builtin-demo/`。`rawfile/apps/`
 目录随之消失 —— `seedBuiltins` 把「没有内置应用」当正常情况（安静返回）。
 
+## ⚠️ 示例退出随包，要把 appId 记进 `RetiredSamples`
+
+**移出随包 ≠ 从设备上消失。** 装机升级不清沙箱，`AppRegistry.scan()` 扫的是
+沙箱而不是包 —— 老设备上铺过旧示例的副本会继续留在首页。1.0.1 就是这么被
+第二次打回的（审核机上 1.0.0 的电梯游戏带着开发存档还在，判「测试数据」3.4）。
+
+所以：**凡是"曾经随过已提交市场的构建、现在不再随包"的示例，都要把它的
+appId 加进 `services/RetiredSamples.ets` 的 `RETIRED` 名单**，容器首启会
+把代码目录清掉（数据保留，重新导入同名文件即回）。appId 写当年实际写进沙箱
+的值，别现算 —— `.capsule` 的 id 是 `capsule.app-` + 应用名 djb2，现算出来
+的未必等于旧设备上的目录名（`RetiredSamples` 文件头有详细说明）。
+
+从未出过市场的开发期示例（如 0.1.x 那四种 HTML）不用登记。
+
 ## ⚠️ 改了内容就要改版本号
 
 同步引擎对齐应用本体时**先比内容指纹**（manifest 里的 `contentHash`，

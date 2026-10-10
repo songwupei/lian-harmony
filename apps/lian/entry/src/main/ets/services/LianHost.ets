@@ -3,6 +3,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RdbManager } from '../db/RdbManager';
 import { WriteBatcher } from '../db/WriteBatcher';
 import { AppRegistry, AppManifest } from './AppRegistry';
+import { RetiredSamples } from './RetiredSamples';
 import { CapsuleBridge } from '../bridge/CapsuleBridge';
 import { CollectionApi } from '../bridge/CollectionApi';
 import { AssetApi } from '../bridge/AssetApi';
@@ -95,6 +96,19 @@ export class LianHost {
       new LocalStore(this.rdb, this.writeBatcher, this.meta, this.appRegistry, context.filesDir),
       this.appRegistry);
     await this.appRegistry.seedBuiltins();
+    // 清退"随过旧版本包、现已退出随包"的示例。必须在导入器和首页 scan() 之前：
+    // 升级不清沙箱，旧示例（电梯游戏带着开发存档）会留在首页上，审核判测试数据
+    // （3.4，1.0.0 与 1.0.1 两轮同因被打回）。细节见 RetiredSamples 的注释。
+    try {
+      const swept: string[] = await RetiredSamples.sweep(context, this.appRegistry);
+      for (let i = 0; i < swept.length; i++) {
+        hilog.info(0x0000, TAG, '清退旧随包示例: %{public}s', swept[i]);
+      }
+    } catch (err) {
+      // sweep 自己吞异常，这里只兜住"连它都挂了"的情况。清退失败不挡启动 ——
+      // 下次冷启还会再扫（旗标没记上）
+      hilog.error(0x0000, TAG, '清退旧随包示例失败: %{public}s', JSON.stringify(err));
+    }
     // 自动导入 filesDir/import/ 与 rawfile/samples/ 下待处理的外来应用。
     // 放在启动时而不是只在点按钮时跑，用户就只需要把文件放进去再重开应用。
     try {
