@@ -1,7 +1,7 @@
 # TODO
 
 **更新时间**：2026-10-10
-**状态**：**1.0.1 又被同一条 3.4 打回，1.0.2 已修复（包已出，待提交）。** 见下面第〇节。
+**状态**：**1.0.1 打回 → 1.0.2 修复 → 当天又修了两处（示例换血、驼峰集合名），1.0.3 已出包。** 见下面第〇节。
 
 恢复步骤见 `HANDOFF.md` 第一节。
 
@@ -131,6 +131,40 @@ CapsuleImporter: 更新已有应用 随包示例 demo-todo.capsule → capsule.a
 最后一条是"更新"而不是"首次导入"：这台手机上用户自己导入过一份 Todo List
 （同名 → 同一个 appId），随包示例只更了代码、他自己的记录原样保留 ——
 正是"代码与数据分离"该有的样子。首启出现隐私门槛（1.0.0 没有这道门）。
+
+### 1.0.2 → 1.0.3：修「驼峰集合名打开即半死」（2026-10-10 晚）
+
+用户报：`Time & Billing.capsule` 导进奁后「按进去不能正常显示」——界面
+只剩静态壳（页脚都在），下拉、统计、按钮全是死的。
+
+**排障第一步就卡住**：页面里的错误在设备上完全不可见（ArkWeb 的 console
+不落 hilog，`hdc shell hilog` 里什么都没有）。所以先补了一块能力：
+
+- `capsule-shim.js` 挂 `window.onerror` / `unhandledrejection` 转发；
+- `CapsuleBridge.pageError` 落 hilog（tag `LianPage`）。
+
+有了它，真凶一行就出来了：
+
+```
+LianPage: 页面异常: Uncaught Error: 集合名非法（小写字母开头……）: timeEntries
+```
+
+**真因**：奁的集合名白名单只认小写（`^[a-z][a-z0-9_]{0,31}$`），而桌面版
+Capsule 允许驼峰 —— `timeEntries` / `invoiceItems` 这类名字在导出的应用里
+很常见。应用在 `collection('timeEntries')` 这行被垫片拒绝，**启动脚本断在
+那里**，后面全没执行（`loadAll`、事件绑定、boot 都在它后面），界面自然只剩
+静态壳。Recipe Book / Expenses Tracker 只要用了驼峰同样中招。
+
+**修复**：两边同步放开为 `^[A-Za-z][A-Za-z0-9_]{0,31}$`（`RdbManager` 的
+`COLLECTION_NAME_RE` + 垫片 `makeCollection`）。集合名只作为绑定参数进 SQL
+（单表设计，名字进的是列值不是表名），大写没有注入面。
+
+**验证**（模拟器，release 包）：修前复现（Project 下拉空、Unbilled `—`，
+日志见上）；修后 Time & Billing 完整渲染 —— Project 下拉有「Acme Studios ·
+Brand Identity & Web A」、Unbilled `$1,424.00 + €0.00`、上次停留的 Timer
+标签与 2 月 2–8 那周都从存档恢复。`pageError` 转发保留为常设能力。
+
+版本 1.0.2 → 1.0.3（versionCode 1000003）。
 
 ### 1.0.2 提交前还要做的
 

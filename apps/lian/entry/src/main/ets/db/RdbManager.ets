@@ -45,8 +45,21 @@ export const DOC_RECORDS: string = 'doc_records';
 /** 资产元数据（二进制在文件系统里）。 */
 export const ASSETS_TABLE: string = 'lian_assets';
 
-/** 集合名：小写字母开头，小写字母/数字/下划线，最长 32。 */
-export const COLLECTION_NAME_RE: RegExp = /^[a-z][a-z0-9_]{0,31}$/;
+/**
+ * 集合名：字母开头，字母/数字/下划线，最长 32。
+ *
+ * **允许大写 —— 2026-10-10 改的。** 原来只认小写，后果是桌面版 Capsule
+ * 导出的应用里那些驼峰集合名（`timeEntries` / `invoiceItems`，Time &
+ * Billing 的 6 个集合里就占 2 个）在**打开的第一秒**就抛错：垫片在
+ * `collection('timeEntries')` 这行拒绝，应用启动脚本断在那里，界面只剩
+ * 静态壳 —— 看起来像"渲染坏了"，其实是名字被拒。
+ *
+ * 大写没有任何注入面：集合名只作为**绑定参数**进 SQL（单表设计，名字进的
+ * 是列值，不是表名）。桌面版 Capsule 的规则是"字母开头、字母数字下划线"，
+ * 这里对齐它。垫片里的同一条规则（capsule-shim.js 的 makeCollection）要
+ * 同步改。
+ */
+export const COLLECTION_NAME_RE: RegExp = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 
 /**
  * appId：反向域名风格（com.example.demo）。

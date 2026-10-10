@@ -36,6 +36,35 @@
 
   var API_VERSION = 1;
 
+  /*
+   * 页面里的未捕获错误 / 未处理的 Promise 拒绝 —— 转发给宿主，落进 hilog。
+   *
+   * 没有这个，页面报错在设备上**完全不可见**：ArkWeb 的 console 不进 hilog。
+   * 2026-10-10 排「Time & Billing 打开后显示不全」时加的 —— 症状是界面只
+   * 渲染了静态壳（页脚都在），数据部分全空，因为 loadAll() 的 Promise.all
+   * 静默 reject，而 reject 的原因在设备上根本没地方看。
+   */
+  var errSeq = 0;
+  function forwardPageError(kind, message, where) {
+    try {
+      if (typeof bridge.pageError === 'function') {
+        bridge.pageError(JSON.stringify({
+          kind: kind,
+          message: String(message).slice(0, 400),
+          where: where || ''
+        }), 'err' + (++errSeq));
+      }
+    } catch (e) { /* 日志转发失败不能反过来把页面弄挂 */ }
+  }
+  window.addEventListener('error', function (e) {
+    forwardPageError('error', e.message,
+      (e.filename || '') + ':' + (e.lineno || 0) + ':' + (e.colno || 0));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason;
+    forwardPageError('rejection', (r && r.message ? r.message : String(r)), '');
+  });
+
   /** 等待回调的请求：id → settle(rawJson) */
   var pending = Object.create(null);
   var seq = 0;
@@ -145,8 +174,11 @@
   }
 
   function makeCollection(name) {
-    if (typeof name !== 'string' || !/^[a-z][a-z0-9_]{0,31}$/.test(name)) {
-      throw new Error('集合名非法（小写字母开头，只含小写字母/数字/下划线）: ' + name);
+    // 允许大写（驼峰）—— 和 ArkTS 侧 assertCollectionName 同一条规则、同步改。
+    // 桌面版 Capsule 的集合名允许驼峰，`timeEntries` 这类名字很常见；只认
+    // 小写的话这类应用一打开就在这里抛错，启动脚本断掉、界面只剩静态壳。
+    if (typeof name !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(name)) {
+      throw new Error('集合名非法（字母开头，只含字母/数字/下划线，最长 32 位）: ' + name);
     }
     return {
       name: name,

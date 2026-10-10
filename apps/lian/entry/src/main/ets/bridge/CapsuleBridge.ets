@@ -1,4 +1,5 @@
 import { relationalStore } from '@kit.ArkData';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RdbManager } from '../db/RdbManager';
 import { errMessage, ok, fail } from './Payload';
 import { CollectionApi } from './CollectionApi';
@@ -270,6 +271,21 @@ export class CapsuleBridge {
   }
 
   /**
+   * 页面里的未捕获错误 / 未处理的 Promise 拒绝（垫片转发进来）。
+   *
+   * 为什么需要它：**ArkWeb 的 console 不落 hilog** —— 页面一报错，设备上
+   * 什么都看不见，排障只剩猜。2026-10-10 排「Time & Billing 显示不全」
+   * （`loadAll()` 的 Promise.all 静默 reject，界面只渲染了静态壳）时，
+   * 就是靠这一条把真正的异常从设备上捞出来的。
+   *
+   * 只记日志，不改变页面行为；转发失败也不抛回页面（垫片那边有 try 兜着）。
+   */
+  pageError(payload: string, callbackId: string): void {
+    hilog.warn(0x0000, 'LianPage', '页面异常: %{public}s', payload);
+    this.dispatch(callbackId, Promise.resolve(ok('null')));
+  }
+
+  /**
    * 跑一遍 SQLite 能力自检。
    *
    * json_extract 是否可用是整套存储方案的命门 —— 它属于 SQLite 的 JSON1 扩展，
@@ -379,7 +395,7 @@ export const BRIDGE_SYNC_METHODS: string[] = [
   'metaGetAll', 'metaSet', 'metaRemove', 'metaInjectUi',
   'lsSet', 'lsRemove', 'lsClear',
   'fileSave',
-  'infoSync', 'diagnostics',
+  'infoSync', 'diagnostics', 'pageError',
   'syncIsConfigured', 'syncExport', 'syncList', 'syncImport', 'peerSend'
 ];
 
