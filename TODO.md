@@ -166,6 +166,16 @@ Brand Identity & Web A」、Unbilled `$1,424.00 + €0.00`、上次停留的 Tim
 
 版本 1.0.2 → 1.0.3（versionCode 1000003）。
 
+出包与材料（2026-10-10 19:30）：
+
+- 终版：`apps/lian/releases/1.0.3/奁-1.0.3.app`（868691 字节，
+  sha256 `5cc3828a…`，commit `9325b66`，`gitDirty: false`）
+- 截图 04-设置 重拍（旧图停在 1.0.0/Oct-08 的构建戳）：现在显示
+  1.0.3 (1000003) + `9325b66`，已装应用 3 件
+- `store-check.sh lian` → 没有硬伤
+- 真机：ALN-AL10 已装 1.0.3（debug），Time & Billing 在那台机上同样
+  恢复正常（用户导入过的那份数据还在）
+
 ### 1.0.2 提交前还要做的
 
 - [x] commit `0f84c62` + 在 harmony-new 重出市场包（2026-10-10 17:53）——
