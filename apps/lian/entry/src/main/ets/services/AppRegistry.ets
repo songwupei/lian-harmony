@@ -330,10 +330,39 @@ export class AppRegistry {
     return found;
   }
 
+  /**
+   * 读一个应用的 manifest。**读不到返回 null，这本身不是错误。**
+   *
+   * ## 为什么"没有这个应用"不该报警告
+   *
+   * 这个方法被当成"本机装没装这个应用"的**探针**用 —— `SyncEngine` 有四处
+   * 拿远端的 appId 直接问它（`appIds()` 的集合是
+   * `本机装了的 ∪ 本机有数据的 ∪ 远端有的`）。远端有、本机没装，
+   * 是**完全正常**的一种状态，而它在总数里往往占多数。
+   *
+   * 判据写成"manifest 文件在不在"的话，每次同步都会为每一个"远端有本机没有"
+   * 的应用打一条 `缺少 manifest.json，跳过`。真机上实测：6 个本机应用 +
+   * 16 个仅远端的，一轮自动同步刷 16 条警告 —— 看起来像"磁盘上有一堆坏掉的
+   * 目录"，会把人（**包括我自己**）引去查一个并不存在的问题。
+   *
+   * ## 正确的判据：目录在不在
+   *
+   * - **目录都不存在** → 这个应用没装在这台设备上。正常，不响。
+   * - **目录在、manifest 不在** → 那才是"半个应用"（写到一半被杀、
+   *   文件被外部删掉）。`scan()` 防的就是这个，值得一条警告。
+   *
+   * 这条判据成立的前提是 `remove()` 删的是**整棵目录**（`removeTree`），
+   * 所以"移除过的应用"不会留下空目录来冒充"半个应用"。见 remove() 的注释。
+   */
   readManifest(appId: string): AppManifest | null {
-    const path: string = `${this.appDirOf(appId)}/${MANIFEST}`;
+    const dir: string = this.appDirOf(appId);
+    const path: string = `${dir}/${MANIFEST}`;
     if (!fs.accessSync(path)) {
-      hilog.warn(0x0000, TAG, '缺少 manifest.json，跳过: %{public}s', appId);
+      // 只有"目录还在、manifest 没了"才算异常 —— 见上面的判据
+      if (fs.accessSync(dir)) {
+        hilog.warn(0x0000, TAG, '应用目录里没有 manifest.json，跳过: %{public}s',
+          appId);
+      }
       return null;
     }
     try {
