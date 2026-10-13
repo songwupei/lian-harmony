@@ -42,6 +42,37 @@ struct Settings {
   @State appCount: number = 0;
   @State mode: string = Theme.current();
 
+  /**
+   * 宽屏版心。两个默认值都是窄屏 —— 万一断点没广播到，退化成**改动前的版式**，
+   * 而不是退化成坏的平板版式。
+   *
+   * `vpWidth` 必须由 @StorageProp 持有，不能只在 sidePad() 里现读 AppStorage：
+   * 得有人通知这次重绘，折叠展开/转屏时留白才会当场跟着变。
+   */
+  @StorageProp('lianLayoutWide') layoutWide: boolean = false;
+  @StorageProp('lianWindowVpWidth') vpWidth: number = 0;
+
+  /**
+   * 根节点的左右留白：宽屏时加大到「版心居中」的宽度，窄屏原样返回 GUTTER。
+   *
+   * ## 为什么改 padding，而不是加一层限宽容器
+   *
+   * ① **零结构改动** —— 不新增包裹 Column、不动根的 alignItems，将来有人加一个
+   *    不是 width('100%') 的子节点，也不会在手机上突然跑到中间；
+   * ② **表头顺带一起限宽**，后退按钮落在版心边上而不是窗口边上；
+   * ③ **背景仍然满出血** —— 根还是 width('100%')，漆底色铺满平板，
+   *    不会在限宽容器外围留一圈没上色的边；
+   * ④ **手机上算术上完全相同** —— layoutWide 为假时返回 GUTTER，
+   *    就是改动前那个对象字面量。
+   */
+  private sidePad(): number {
+    if (!this.layoutWide) {
+      return Lacquer.GUTTER;
+    }
+    return Math.max(Lacquer.GUTTER,
+      Math.round((this.vpWidth - Lacquer.CONTENT_MAX) / 2));
+  }
+
   aboutToAppear(): void {
     this.readVersion();
     try {
@@ -368,6 +399,7 @@ struct Settings {
     .width('100%')
     .height('100%')
     .backgroundColor(Lacquer.GROUND)
-    .padding({ left: Lacquer.GUTTER, right: Lacquer.GUTTER, top: 20 })
+    // 宽屏时限宽居中（见 sidePad 的注释）；窄屏与改动前逐字相同
+    .padding({ left: this.sidePad(), right: this.sidePad(), top: 20 })
   }
 }

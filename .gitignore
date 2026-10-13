@@ -68,3 +68,8 @@ apps/lian/entry/src/main/resources/rawfile/v1/design-system.css
 # 本地工具
 *.log
 node_modules/
+
+# oh-my-claudecode 的会话状态（project-memory / state / sessions）—— 本机工具
+# 产物，和奁的源码无关。不清掉的话 git status 永远是脏的，而 UPGRADE §4.2
+# 要的正是"出包那一刻工作区是干净的"（BUILD.json 的 gitDirty 得是 false）。
+.omc/

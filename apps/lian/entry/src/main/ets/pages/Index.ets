@@ -4,6 +4,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppFormat, AppManifest, formatLabel } from '../services/AppRegistry';
 import { LianHost } from '../services/LianHost';
+import { Breakpoints } from '../services/Breakpoints';
 import { ImportOutcome } from '../services/CapsuleImporter';
 import { OpenResult } from '../services/FileOpener';
 import { Lacquer } from '../components/Tokens';
@@ -94,6 +95,17 @@ struct Index {
   aboutToAppear(): void {
     this.waitForHost(0);
     this.readPrivacy();
+  }
+
+  /**
+   * 每次首页露出来都补量一次窗口。
+   *
+   * 断点主要在 `EntryAbility` 里挂（那里能赶在首帧之前），但**只靠那一次不够**：
+   * 返回首页时窗口可能已经变了（在应用里转过屏、从别的页面退回来），
+   * 而"变化"事件未必每次都补得上初始那一次。这里是幂等的，值没变就没有副作用。
+   */
+  onPageShow(): void {
+    Breakpoints.refresh();
   }
 
   /**
@@ -714,6 +726,20 @@ struct Index {
             )
           }, (app: AppManifest) => app.appId)
         }
+        /*
+         * 列数由 `lanes` 按 List **自己的交叉轴宽度**算，不经过断点 ——
+         * 折叠展开、转屏、分屏拖拽都在这里自动跟上，一行 ArkTS 都不用重跑。
+         *
+         * 两个间距是**两条正交的轴**，别混：
+         *   List({ space })          主轴 = 竖直 → 行距
+         *   lanes(cfg, gutter)       交叉轴 = 水平 → 列距（列数 > 1 时才有效）
+         * 把列距写成 `space` 的话列会贴在一起，而且手机上还看不出来。
+         *
+         * 手机上算出来是 1 列：最窄的在售手机 320vp 减两个 GUTTER 还剩 280vp，
+         * 大于 LANE_MIN 260 —— 也就是**改动前那个单列版式**。
+         */
+        .lanes({ minLength: Lacquer.LANE_MIN, maxLength: Lacquer.LANE_MAX },
+          Lacquer.LANE_GAP)
         .layoutWeight(1)
         .width('100%')
         .scrollBar(BarState.Off)
@@ -830,6 +856,11 @@ struct Index {
         })
       }
       .width('100%')
+      /*
+       * 版心。平板横屏下这一屏会被拉成 1400vp 宽的一整段文字 —— 那不是
+       * "更宽敞"，是根本读不下去。窄屏上这条无效（窗口本来就 < 720）。
+       */
+      .constraintSize({ maxWidth: Lacquer.CONTENT_MAX })
       .padding(20)
       .backgroundColor(Lacquer.SURFACE)
       .borderRadius(Lacquer.RADIUS_PANEL)
@@ -837,7 +868,16 @@ struct Index {
     }
     .width('100%')
     .height('100%')
+    /* 主轴 = 竖直，这一句是把面板**竖着**居中 */
     .justifyContent(FlexAlign.Center)
+    /*
+     * 交叉轴 = 水平，**这一句才管左右**。
+     *
+     * 写成显式的是有意的：Column 的 alignItems 默认就是 Center，所以它今天
+     * 是冗余的 —— 但它紧挨着一个看起来"也在居中"的 justifyContent，
+     * 少这一行的话，下一个人改这个根节点时很容易把面板弄成左对齐。
+     */
+    .alignItems(HorizontalAlign.Center)
     .padding({ left: Lacquer.GUTTER, right: Lacquer.GUTTER })
     .backgroundColor(Lacquer.GROUND)
   }

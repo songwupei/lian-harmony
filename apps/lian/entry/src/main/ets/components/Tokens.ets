@@ -86,4 +86,43 @@ export class Lacquer {
   static readonly RADIUS_SEAL: number = 6;
   /** 唯一的全圆：漆盒上的铜扣 */
   static readonly RADIUS_PILL: number = 26;
+
+  // ---------- 断点与版心（平板 / 折叠屏）----------
+  //
+  // 这三个数字决定的不是"好不好看"，是**手机上的版式一个字都不许变**：
+  // 所有新分支都由它们守卫，窄屏走的是改动前那条路径。见 services/Breakpoints。
+
+  /**
+   * 宽屏起点。HarmonyOS 自己的断点里 md 就是 600vp —— 不另造一套，
+   * 否则"系统认为这是中屏、奁认为还是窄屏"这种不一致迟早要还。
+   */
+  static readonly BP_WIDE_VP: number = 600;
+
+  /**
+   * 够宽但**不够高**不算宽屏 —— 横过来的手机就是这种。
+   *
+   * 这个值和 BP_WIDE_VP 一起用（`w ≥ 600 && h ≥ 600`），字苗在平板模拟器上
+   * 实测过。它管的是**布局**：手机横屏时首页仍然是单列，不该变成两列。
+   */
+  static readonly BP_MIN_HEIGHT_VP: number = 600;
+
+  /**
+   * 设置类页面的版心。单栏的长文本超过这个宽度就不好读了 ——
+   * 这是"限宽居中"那条决策的依据，不是审美偏好。
+   */
+  static readonly CONTENT_MAX: number = 720;
+
+  /**
+   * 首页卡片的最小 / 理想宽度。`lanes()` 用这两个数**自己算列数**，
+   * 不经过断点 —— 折叠展开、转屏、分屏拖拽都在那里自动跟上，不用重跑 ArkTS。
+   *
+   * LANE_MIN = 260 是**算出来的、不是拍的**：最窄的在售手机是 320vp，
+   * 减掉左右两个 GUTTER(20) 还剩 280vp > 260 —— 保证**手机上列数恒为 1**，
+   * 也就是改动前那个单列版式。往 400 抬会破坏这条保证。
+   */
+  static readonly LANE_MIN: number = 260;
+  static readonly LANE_MAX: number = 420;
+
+  /** 列间距。和 PANEL_GAP 分开：横向的缝和纵向的缝看起来不是一个宽度 */
+  static readonly LANE_GAP: number = 12;
 }

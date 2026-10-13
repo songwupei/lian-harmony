@@ -6,6 +6,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { registerLianScheme } from '../web/LianScheme';
 import { LianHost } from '../services/LianHost';
 import { Theme } from '../services/Theme';
+import { Breakpoints } from '../services/Breakpoints';
 import { OpenResult } from '../services/FileOpener';
 
 const TAG: string = 'EntryAbility';
@@ -170,6 +171,20 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
+    /*
+     * 断点必须在 loadContent **之前**广播。
+     *
+     * 晚一步的话，平板上的首页会先按窄屏画一帧、再抖成宽屏 —— 那一帧很显眼，
+     * 而且很容易被当成"布局不对"。用 getMainWindowSync 而不是
+     * getLastWindow(异步)：同步、不可能 race。
+     */
+    try {
+      Breakpoints.attach(windowStage.getMainWindowSync());
+    } catch (err) {
+      // 断点拿不到不是致命错误：所有消费端默认窄屏，退化成改动前的版式
+      hilog.warn(0x0000, TAG, '窗口断点注册失败: %{public}s', JSON.stringify(err));
+    }
+
     windowStage.loadContent('pages/Index', (err: BusinessError) => {
       if (err.code) {
         hilog.error(0x0000, TAG, '加载首页失败: %{public}s', JSON.stringify(err));
@@ -180,6 +195,8 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageDestroy(): void {
+    Breakpoints.detach();
+
     // 退出前把攒着的写操作落盘，否则最后几个操作会随进程一起消失
     LianHost.get().batcher().flush().catch((err: BusinessError) => {
       hilog.error(0x0000, TAG, '退出前 flush 失败: %{public}s', JSON.stringify(err));

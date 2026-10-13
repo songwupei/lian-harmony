@@ -51,6 +51,31 @@ struct DavProbe {
    */
   private buildId: BuildInfo = buildInfo();
 
+  /**
+   * 宽屏版心。两个默认值都是窄屏 —— 万一断点没广播到，退化成**改动前的版式**，
+   * 而不是退化成坏的平板版式。
+   *
+   * `vpWidth` 必须由 @StorageProp 持有，不能只在 sidePad() 里现读 AppStorage：
+   * 得有人通知这次重绘，折叠展开/转屏时留白才会当场跟着变。
+   */
+  @StorageProp('lianLayoutWide') layoutWide: boolean = false;
+  @StorageProp('lianWindowVpWidth') vpWidth: number = 0;
+
+  /**
+   * 根节点的左右留白：宽屏时加大到「版心居中」的宽度，窄屏原样返回 GUTTER。
+   *
+   * 和设置 / 权限 / 同步三页同一套做法，理由见 Settings.sidePad 的注释。
+   * 这一页的表格是把结果拼成一整段 `\n` 分隔的文本，不限宽的话在平板上
+   * 会变成一行长得读不下去的诊断输出。
+   */
+  private sidePad(): number {
+    if (!this.layoutWide) {
+      return Lacquer.GUTTER;
+    }
+    return Math.max(Lacquer.GUTTER,
+      Math.round((this.vpWidth - Lacquer.CONTENT_MAX) / 2));
+  }
+
   /** 网络自检：不需要账号，用来把"rcp 坏了"和"域名到不了"分开。 */
   private runNetCheck(): void {
     if (this.checking) {
@@ -372,7 +397,8 @@ struct DavProbe {
     .width('100%')
     .height('100%')
     .backgroundColor(Lacquer.GROUND)
-    .padding({ left: Lacquer.GUTTER, right: Lacquer.GUTTER, top: 20 })
+    // 宽屏时限宽居中（见 sidePad 的注释）；窄屏与改动前逐字相同
+    .padding({ left: this.sidePad(), right: this.sidePad(), top: 20 })
   }
 
   @Builder

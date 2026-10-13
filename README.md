@@ -162,6 +162,7 @@ lian-app/
 ├── tools/              仓库级工具
 ├── NOTES.md            实现记录：与设计文档的偏离 ← 动代码前先看
 ├── TODO.md             待办（含已知缺口）
+├── UPGRADE.md          升级操作手册：改版号 / 装机 / 出包提审
 └── HANDOFF.md          恢复工作的步骤
 ```
 
@@ -171,6 +172,7 @@ lian-app/
 |---|---|
 | `NOTES.md` | **动代码前先看** —— 8 条设计偏离、9 个 ArkTS 陷阱、真机上才暴露的问题 |
 | `TODO.md` | 待办与已知缺口（诚实列出没做的部分） |
+| `UPGRADE.md` | 升级操作手册 —— 版本号规矩、覆盖安装语义、出包提审、装完验什么 |
 | `docs/ARCHITECTURE.md` | 顶层架构 |
 | `apps/lian/signature/README.md` | 签名材料生成 |
 

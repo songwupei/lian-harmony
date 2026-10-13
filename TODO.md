@@ -1,9 +1,129 @@
 # TODO
 
-**更新时间**：2026-10-10
-**状态**：**1.0.1 打回 → 1.0.2 修复 → 当天又修了两处（示例换血、驼峰集合名），1.0.3 已出包。** 见下面第〇节。
+**更新时间**：2026-10-13
+**状态**：**1.0.4 —— 平板与折叠屏适配，代码完成并在三种形态上验证，待出包提审。** 见下面第〇节。
 
 恢复步骤见 `HANDOFF.md` 第一节。
+
+---
+
+## 〇、1.0.4：平板与折叠屏适配（2026-10-13）
+
+`module.json5` 里 `deviceTypes: ["phone","tablet"]` 早就写着，但代码里**一行
+响应式都没有** —— 首页单列横铺、设置页正文拉到 1400vp、`AppRunner`
+**强制竖屏**（`aboutToDisappear` 调 `setPreferredOrientation(PORTRAIT)`）。
+
+### 承重墙：`Web.metaViewport(true)`
+
+**平板 UA 里没有 `"Mobile"`，ArkWeb 因此默认不解析 viewport meta**
+（`component/web.d.ts:6902`；默认值行为见华为 FAQ `faqs-arkweb-191`）。
+
+不打开这条，"应用吃满画布"就是空话：应用自己声明的 `width=device-width`
+被**静默忽略**，页面按默认布局宽度排版再缩放，多出来的宽度只是留白。
+**页面上看不出任何错误。** 手机上行为不变（UA 含 Mobile，本来就解析）。
+
+已验证：随包 Todo List 自己声明 `max-width: 550px`，平板上量出来
+**547vp**（1 CSS px = 1 vp）→ 确实按设备宽度排的版。更直观的是 bento 文档，
+在平板上完整渲染成**三栏桌面布局**（左缩略图栏 / 中画布 / 右属性栏）。
+
+### 新增 `services/Breakpoints.ets`
+
+挂在 `EntryAbility.onWindowStageCreate`，用 `getMainWindowSync()` 在
+`loadContent` **之前**广播 —— 晚一步首页会先按窄屏画一帧再抖回去。
+
+| 键 | 判定 | 谁用 |
+|---|---|---|
+| `lianLayoutWide` | `w ≥ 600 && h ≥ 600` | 版式 |
+| `lianDeviceWide` | **`min(w,h) ≥ 600`** | **朝向**：要不要收回竖屏 |
+| `lianWindowVpWidth` | `w` | 版心居中算留白 |
+
+**`lianDeviceWide` 用短边是刻意的**：手机在应用里横过来时窗口是宽的，但那台
+设备的短边还是 360vp。拿 `lianLayoutWide` 判断朝向，手机横屏退出应用就会
+**留在横屏** —— 正好把 AppRunner 里防的那个 bug 放回来。
+
+三处踩过的坑，都记在文件注释里：
+
+- **不用 `mediaquery`**：字苗实测 `matchMediaSync('(min-width: 600vp)')`
+  在平板上恒为 false（五种写法全试过）—— `matches` 是注册那一刻的快照，
+  而那时 UI 还没排布、量到 0×0。
+- **不用全局 `px2vp()`**：它在 API 18 已废弃（正好是本工程的
+  compatibleSdkVersion），替换在 `UIContext` 上。
+- **但只走 `UIContext` 又不行**：attach 发生在 `loadContent` 之前，那个时刻
+  `getUIContext()` **必抛 1300002**（实测），首次广播一定失败 —— 等于提前
+  attach 没有任何意义。所以加了退路：`display.getDefaultDisplaySync().densityPixels`
+  自己换算。两条路都没有才按窄屏处理（**不猜密度** —— 猜大了会把手机判成宽屏）。
+
+折叠状态（`display.isFoldable/getFoldStatus/on('foldStatusChange')`，**不需要
+权限**）**只打日志**：展开/合上/转屏/分屏拖拽全都表现为 `windowSizeChange`，
+布局只走这一条。两个真值来源迟早打架。
+
+### 各页改法
+
+- **`Index` 首页**：`.lanes({minLength:260, maxLength:420}, 12)` —— 列数由 List
+  自己的交叉轴宽度算，**不经过断点**，所以折叠展开/转屏/分屏拖拽自动跟上。
+  `space` 是主轴（行距）、`gutter` 是交叉轴（列距），两者正交。
+  **根节点的 width/padding 一个字没动** —— 手机几何就是那四个数决定的，
+  多列完全发生在 `lanes` 里，这样"手机零变化"是**可证明的**。
+  `LANE_MIN = 260` 也是算出来的：最窄在售手机 320vp − 2×20 = 280 > 260，
+  保证手机上列数恒为 1。
+- **`privacyGate`**：`.constraintSize({maxWidth: CONTENT_MAX})` +
+  `.alignItems(HorizontalAlign.Center)`。注意原来的 `justifyContent(FlexAlign.Center)`
+  是**竖直**居中，不管左右。
+- **`Settings`/`AppPermissions`/`SyncPage`/`DavProbe`**：只改**根节点 padding**
+  （`sidePad()`），不加包裹层 —— 零结构改动、表头顺带限宽、背景仍满出血、
+  手机上算术上与原版逐字相同。
+- **`AppRunner`**：`.metaViewport(true)` + 朝向分支（大屏交还系统用
+  `AUTO_ROTATION_RESTRICTED`，手机照旧 `PORTRAIT`）。
+- **`ShimInjector`**：应用没声明 viewport 时补一条。检测**先把 HTML 注释抠掉**
+  （`<!-- <meta name="viewport" ...> -->` 会被当成"已经有了"，注入被跳过而
+  页面毫无变化，极难查）；**不匹配 content 里的 `width=device-width`** ——
+  只声明了 `initial-scale=1` 的页面也是有 viewport，再加一条就是两条。
+
+### 实测（2026-10-13，全部真机/模拟器）
+
+| 设备 | 窗口实测 | 判定 | 首页 |
+|---|---|---|---|
+| `lian_test` 手机 | 440×744vp | 窄屏/小屏 | **1 列**，卡片 400vp + 左右 20vp —— **与改动前逐像素相同** |
+| `zimiao_pad` 平板 | 1440×960vp | 宽屏/大屏 | 5 条道；门槛与设置页**正好 720vp 居中** |
+| `zimiao_fold` 展开 | 712×799vp | 宽屏/大屏 | **2 列**（列宽 330vp）|
+| `zimiao_fold` 合上 | 346×801vp | 窄屏/小屏 | **1 列**（手机版式）|
+
+折叠屏是**同一个进程现场重排**的（PID 7706 没变），合上→展开→合上：
+
+```
+17:12:33  断点：窗口 712×799vp → 版式宽屏 / 设备大屏     ← 启动（展开态）
+17:13:04  折叠状态变化：3 → 2                            ← 合上（只打日志）
+17:13:07  断点：窗口 346×801vp → 版式窄屏 / 设备小屏     ← 布局真的跟着变了
+17:13:18  折叠状态变化：3 → 1                            ← 展开
+17:13:21  断点：窗口 712×799vp → 版式宽屏 / 设备大屏
+```
+
+列数模型量了三档，全对（列数 = ⌊可用宽 / 260⌋，可用宽 = 窗口 − 2×20）：
+400vp→1 ✓ / 672vp→2 ✓ / 1400vp→5 ✓。**`maxLength` 确实不起作用**
+（设计时就没依赖它）。
+
+回归：`node tools/verify-sql-design.mjs` → **35 通过 0 失败**；编译 0 error，
+19 条 warning 全是改动前就有的，新代码没有新增。
+
+**没验到的一条**：手机横屏。模拟器没有 `settings` 命令、`-rotation` 仿真
+不生效（自动旋转默认关），转不动。按上面的公式，手机横屏（744×440vp）会是
+**2 列** —— 这是本次**唯一会改变手机观感的状态**。
+
+### 顺带发现
+
+`main_pages.json` 里**仍然注册着 `pages/DavProbe`**，与上面 1.0.0 那节
+「不注册进 main_pages.json，所以既打不开也编不进包」对不上。真因是后来做
+网盘同步时从 SyncPage 链回去、**有意重新注册**的 —— 那节注释是旧的。
+（`DavProbe` 也加了限宽。）
+
+### 1.0.4 出包前还要做的
+
+- [ ] 大屏槽截图 3 张，**正好 1920×1280（3:2）** 放 `store/screenshots/大屏/`；
+      折叠屏展开/合上各一张进手机槽（1080×1920）。拍法：
+      `$CLT -start zimiao_pad` / `$CLT -instance zimiao_fold -foldedState open|close`
+- [ ] `git tag v1.0.1 e1e5a8c` / `v1.0.2 0f84c62` / `v1.0.3 9325b66`（一直没补）
+      + `v1.0.4`
+- [ ] `bin/release.sh lian market` + `bin/store-check.sh lian`
 
 ---
 
@@ -77,7 +197,7 @@
 | 6. 强杀重开 | 日志**无**「清退」；`preferences/lian-settings`：`retired.samples.cleaned=true` —— 只扫一次生效 |
 | 7. 数据保留（拉 `lian.db` 直接查） | `doc_records` 里 `capsule.app-81ff9308 / elevator_game_v2` 存档仍在：`"score":71,"badges":[5,10,20,35,50]` —— 只删了代码 |
 
-证据截图在 `~/harmony-new/apps/lian/store/evidence/`（1.0.2- 前缀三张）。
+证据截图在 `~/harmony/apps/lian/store/evidence/`（1.0.2- 前缀三张）。
 
 > 备注：模拟器首次启动要求接受《HarmonyOS Emulator 软件许可协议》；本机
 > （harmony-new 这套工具链）在 `~/Library/Caches/Huawei/Emulator26.0/.emu_config`

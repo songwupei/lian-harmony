@@ -19,9 +19,15 @@
     // **2026-10-10 → 1.0.3**：随包示例换血（相册 → Todo List）+ 补
     // `.capsule` 结构化记录导入；修集合名大小写规则（驼峰集合名的应用
     // 打开即半死）。见 TODO.md 第〇节与 RdbManager 的注释。
+    // **2026-10-13 → 1.0.4**：平板与折叠屏适配。新增 services/Breakpoints
+    // （窗口断点，挂在 EntryAbility 里、loadContent 之前）；首页按
+    // `lanes()` 自适应列数；四个设置类页面限宽居中（CONTENT_MAX 720vp）；
+    // AppRunner 打开 `Web.metaViewport` —— **平板 UA 不含 "Mobile"，
+    // ArkWeb 默认不解析 viewport meta**，不开这条"应用吃满画布"是空的；
+    // 大屏设备不再被收回竖屏。手机上版式逐像素不变。
     // HarmonyOS 要求它只能增不能减，改版本时两个字段一起改。
-    "versionCode": 1000003,
-    "versionName": "1.0.3",
+    "versionCode": 1000004,
+    "versionName": "1.0.4",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

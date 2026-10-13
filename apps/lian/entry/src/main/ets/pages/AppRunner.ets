@@ -39,6 +39,14 @@ struct AppRunner {
   @State appName: string = '';
   @State entry: string = 'index.html';
   @State loadError: string = '';
+  /**
+   * 这台**设备**是不是大屏（窗口短边 ≥ 600vp）。
+   *
+   * 注意读的不是"当前窗口宽不宽"：手机在应用里横过来时窗口也是宽的，但那台
+   * 设备的短边还是 360vp。离开应用时该不该收回竖屏，问的是设备。
+   * 见 services/Breakpoints 的类注释。默认 false = 手机行为。
+   */
+  @StorageProp('lianDeviceWide') deviceWide: boolean = false;
   private controller: webview.WebviewController = new webview.WebviewController();
   /**
    * 桥接实例。**必须持有强引用**。
@@ -130,9 +138,27 @@ struct AppRunner {
   }
 
   aboutToDisappear(): void {
-    // **收回竖屏**：窗口是共享的，不收的话返回到首页也还是横的，
-    // 而首页从没按横屏排过
-    this.setOrientation(window.Orientation.PORTRAIT);
+    /*
+     * **收回竖屏**：窗口是共享的，不收的话返回到首页也还是横的，
+     * 而首页从没按横屏排过。
+     *
+     * ## 但大屏设备上"收回竖屏"是错的
+     *
+     * 平板和展开态的折叠屏**本来就该横着用** —— 对它们设 PORTRAIT 会把整台
+     * 设备拧 90°，首页也跟着立起来。那才是真的难看。
+     *
+     * ## 判据必须是**短边**（deviceWide），不是"当前窗口宽不宽"
+     *
+     * 手机在应用里横过来时，当前宽高看着也是"宽屏"。要是拿那个当判据，
+     * 手机横屏退出应用就**留在横屏**了 —— 正好把上面防的那个 bug 放回来。
+     * 短边与"怎么拿着"无关：手机横竖都是 360vp，平板都是 ≥600vp。
+     *
+     * 大屏上交给系统（AUTO_ROTATION_RESTRICTED 跟随传感器，但尊重用户的
+     * 旋转锁）—— 容器不替用户决定拿着平板的姿势。
+     */
+    this.setOrientation(this.deviceWide
+      ? window.Orientation.AUTO_ROTATION_RESTRICTED
+      : window.Orientation.PORTRAIT);
     // 页面关闭前落盘，避免最后几次写操作随页面一起消失
     LianHost.get().batcher().flush().catch((err: BusinessError) => {
       hilog.error(0x0000, TAG, '离开应用前 flush 失败: %{public}s', JSON.stringify(err));
@@ -315,6 +341,23 @@ struct AppRunner {
       .domStorageAccess(true)     // 应用降级到 localStorage 时需要
       .fileAccess(false)          // 不需要：所有文件都由 lian:// 出口
       .imageAccess(true)
+      /*
+       * 必须显式打开 —— **这一条决定"宽屏上应用能不能用满画布"**。
+       *
+       * ArkWeb 解析不解析页面里的 viewport meta，看的是 UA 里有没有
+       * `"Mobile"`：手机上默认解析，**平板上默认不解析**（UA 是
+       * `(Tablet; OpenHarmony…)`）。不打开的话，应用自己声明的
+       * `width=device-width` 会被**静默忽略**，页面按默认布局宽度排版，
+       * 多出来的那几百 vp 就只是一片留白 —— 而且页面上看不出任何错误。
+       *
+       * 换句话说：容器这边再怎么把 Web 撑满，应用那边也感觉不到。
+       * 这条是"应用吃满画布"那个决策的**前提**，不是优化。
+       *
+       * 手机上行为不变（UA 含 Mobile，本来就是解析的）。
+       *
+       * 别用 initialScale()：那是钉死一个缩放比例，会把 meta 直接盖掉。
+       */
+      .metaViewport(true)
       .onPageEnd(() => {
         hilog.info(0x0000, TAG, '页面加载完成: %{public}s', this.appId);
       })

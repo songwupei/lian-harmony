@@ -16,6 +16,21 @@
 const SHIM_TAG: string = '<script src="/v1/capsule-shim.js"></script>';
 
 /**
+ * 应用**没声明** viewport 时补这一条。
+ *
+ * ## 为什么这条在宽屏上是必需的
+ *
+ * 没有 viewport meta 的话，ArkWeb 会按一个默认的布局宽度排版，然后把整页
+ * 缩放进窗口 —— 在手机上看不出来（差别很小），在平板上就是"内容缩在左边
+ * 一条，右边全是留白"。宽屏上"应用吃满画布"这件事，前提是页面自己知道
+ * 画布有多宽。
+ *
+ * 只补**缺的**：应用自己声明过就一个字都不动。判断见 hasViewport。
+ */
+const VIEWPORT_TAG: string =
+  '<meta name="viewport" content="width=device-width, initial-scale=1">';
+
+/**
  * localStorage 的影子副本要**在垫片之前**注入。
  *
  * 垫片会把 window.localStorage 换成走容器的实现，而应用的第一行脚本可能在
@@ -81,6 +96,30 @@ export function readThemeColor(html: string): string {
 export const SUPPORTED_API_VERSION: number = 1;
 
 /**
+ * 页面自己声明过 viewport 没有。写法与 readThemeColor 对齐（同一条正则套路）。
+ *
+ * 两处刻意的选择：
+ *
+ * 1. **先把注释抠掉**。`<!-- <meta name="viewport" ...> -->` 这种被注释掉的
+ *    声明会被下面的正则当成"已经有 viewport 了"，于是真正的注入被跳过 ——
+ *    而页面上什么都没变，极难查。readThemeColor 有同样的洞，但它读错了只是
+ *    颜色不对，这里读错了是整页的缩放都不对。
+ *
+ * 2. **不匹配 content 里的 `width=device-width`**。只声明了
+ *    `initial-scale=1` 或 `user-scalable=no` 的页面**也是**"有 viewport"，
+ *    再加一条就是两条 —— 两条 viewport 的行为是未定义的。
+ *
+ * `<meta[^>]*\bname` 也吃 `content` 写在 `name` 前面那种顺序（`[^>]*` 会把它
+ * 吞掉），而且跨不过 `>`，所以前面有一条 `<meta charset>` 不会误判。
+ */
+export function hasViewport(html: string): boolean {
+  const live: string = html.replace(/<!--[\s\S]*?-->/g, '');
+  const re: RegExp = new RegExp(
+    `<meta[^>]*\\bname\\s*=\\s*["']?viewport["']?[^>]*>`, 'i');
+  return live.match(re) !== null;
+}
+
+/**
  * 读应用声明的 capsule-api-version。读不到按 1 处理（文档里 1 是第一个版本）。
  */
 export function readApiVersion(html: string): number {
@@ -140,6 +179,12 @@ function insertAfterHead(html: string, tag: string): string {
  * @param lsJson localStorage 的影子副本，JSON 对象文本。传 '{}' 表示没有。
  */
 export function injectShim(html: string, lsJson: string): string {
+  /*
+   * viewport 先补，而且**两条出口都要** —— 下面"版本太高"那条提示本身
+   * 也得按设备宽度排版，否则在平板上它自己就缩成左边一小条。
+   */
+  const viewport: string = hasViewport(html) ? '' : `${VIEWPORT_TAG}\n`;
+
   const declared: number = readApiVersion(html);
   if (declared > SUPPORTED_API_VERSION) {
     const tip: string =
@@ -147,11 +192,15 @@ export function injectShim(html: string, lsJson: string): string {
       `document.body.innerHTML='<div style="padding:2rem;font:14px/1.6 system-ui">` +
       `这个应用需要奁 v${declared}，当前版本只支持 v${SUPPORTED_API_VERSION}，请先更新奁。` +
       `</div>';});</script>`;
-    return insertAfterHead(html, tip);
+    return insertAfterHead(html, `${viewport}${tip}`);
   }
   const seed: string = seedScript(escapeForInlineScript(lsJson));
-  // 种子在前、垫片在后 —— 顺序不能反
-  let out: string = insertAfterHead(html, `${seed}\n${SHIM_TAG}`);
+  // 种子在前、垫片在后 —— 顺序不能反。
+  // viewport 是同一次插入里的第一条 <meta>，不影响那两个 <script> 的相对次序。
+  // 这里用 insertAfterHead（插进 head 开头）而**不是** insertBeforeHeadEnd ——
+  // 后者是为了让主题色排到 design-system.css 之后才存在的，viewport 没有这个
+  // 次序要求，借用它会白搭上那层耦合。
+  let out: string = insertAfterHead(html, `${viewport}${seed}\n${SHIM_TAG}`);
 
   // 主题色覆盖：必须在设计系统之后，否则会被默认的薄荷绿盖回去
   const color: string = readThemeColor(out);
