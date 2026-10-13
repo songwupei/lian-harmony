@@ -91,6 +91,11 @@ struct Index {
    * 只有这**一个字符串**需要手动同步。
    */
   @State isDark: boolean = Theme.isDark();
+  /**
+   * 窗口够不够宽（宽、高都 ≥ 600vp）。决定首页排一列还是多列。
+   * 默认 false = 窄屏 = 改动前的单列版式（断点没广播到时也退化成这个）。
+   */
+  @StorageProp('lianLayoutWide') layoutWide: boolean = false;
 
   aboutToAppear(): void {
     this.waitForHost(0);
@@ -727,19 +732,26 @@ struct Index {
           }, (app: AppManifest) => app.appId)
         }
         /*
-         * 列数由 `lanes` 按 List **自己的交叉轴宽度**算，不经过断点 ——
-         * 折叠展开、转屏、分屏拖拽都在这里自动跟上，一行 ArkTS 都不用重跑。
+         * 列数：窄屏**钉死 1 列**（就是改动前那个版式），宽屏交给 `lanes`
+         * 按 List 自己的交叉轴宽度算 —— 折叠展开、转屏、分屏拖拽都在那里
+         * 自动跟上，一行 ArkTS 都不用重跑。
          *
-         * 两个间距是**两条正交的轴**，别混：
-         *   List({ space })          主轴 = 竖直 → 行距
-         *   lanes(cfg, gutter)       交叉轴 = 水平 → 列距（列数 > 1 时才有效）
+         * ## 为什么窄屏要显式写 1，而不是让它自己算
+         *
+         * 让它算的话，**横过来的手机**也算得出 2 列 —— 手机横屏就成了一次
+         * "没验过的改版"。显式写 1 之后，"手机上零变化"这件事对竖屏和横屏
+         * 都成立，不再有例外。
+         *
+         * ## 两个间距是两条正交的轴，别混
+         *
+         *   List({ space })      主轴 = 竖直 → 行距
+         *   lanes(cfg, gutter)   交叉轴 = 水平 → 列距（列数 > 1 时才有效）
+         *
          * 把列距写成 `space` 的话列会贴在一起，而且手机上还看不出来。
-         *
-         * 手机上算出来是 1 列：最窄的在售手机 320vp 减两个 GUTTER 还剩 280vp，
-         * 大于 LANE_MIN 260 —— 也就是**改动前那个单列版式**。
          */
-        .lanes({ minLength: Lacquer.LANE_MIN, maxLength: Lacquer.LANE_MAX },
-          Lacquer.LANE_GAP)
+        .lanes(this.layoutWide
+          ? { minLength: Lacquer.LANE_MIN, maxLength: Lacquer.LANE_MAX }
+          : 1, Lacquer.LANE_GAP)
         .layoutWeight(1)
         .width('100%')
         .scrollBar(BarState.Off)
