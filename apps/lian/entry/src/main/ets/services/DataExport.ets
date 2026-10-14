@@ -238,6 +238,13 @@ export class DataExport {
       return { ok: false, msg: '这不是奁的备份文件（缺少备份标记）',
         apps: 0, rows: 0, assets: 0 } as ImportOutcome;
     }
+    // 缺格式号 —— 和 parseSnapshot 同一条规矩：**不认识就不导**，绝不
+    // "当作旧格式照收"。收错的代价是把一份别的 JSON 当备份往本机写，
+    // 而拒绝的代价只是用户重新选一次文件
+    if (parsed.format === undefined || parsed.format < 1) {
+      return { ok: false, msg: '这不是奁的备份文件（缺少格式版本号）',
+        apps: 0, rows: 0, assets: 0 } as ImportOutcome;
+    }
     if (parsed.format > BACKUP_FORMAT) {
       return { ok: false, msg: `备份文件来自更新版本的奁（格式 v${parsed.format}），本机读不了`,
         apps: 0, rows: 0, assets: 0 } as ImportOutcome;

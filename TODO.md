@@ -137,8 +137,14 @@ capsule 的 `app_meta.app_name`、bento 文档 `#bento-doc` 的 `title`、html �
 
 ### 本机验证（2026-10-14）
 
-- `tools/build-and-sign.sh --unsigned` → **BUILD SUCCESSFUL，0 error，
-  19 条 warning 全部是改动前就有的**（deprecation 类，行号变了但条数没变）。
+- `tools/build-and-sign.sh --unsigned` → **BUILD SUCCESSFUL，0 error**。
+  warning 19 → 20：多的一条是新加的 DavProbe 兜底里的 `router.back()`
+  （`'back' has been deprecated`）—— 和这个工程里已有的十来处同一条，
+  没有引入新类别的告警。
+- 市场分支 `tools/build-and-sign.sh --release` → 成功：release 编译 +
+  发布签名，hap 631K、`.app` **283K**，两份都过了 `verify-app`；产物自查
+  两条全 ✓（无 INTERNET、无 samples）。在 `harmony` 上跑同一条命令会被
+  源码闸门拒绝（exit 1）—— 两道都实测过。
 - 产物自查：`unzip -l` 里 `rawfile/samples/` 命中 **0**；hap 从 2.1MB 降到
   **1.30MB**（差的正是那三个示例）。
 - 还没做（要真机/模拟器）：
