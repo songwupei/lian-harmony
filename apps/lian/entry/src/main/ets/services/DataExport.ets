@@ -76,6 +76,8 @@ interface AppOutcome {
   ok: boolean;
   rows: number;
   assets: number;
+  /** 这次是不是把这个应用的**本体**铺回来了（本机原来没有它） */
+  code: boolean;
   note: string;
 }
 
@@ -265,7 +267,10 @@ export class DataExport {
         failed.push(r.note);
         continue;
       }
-      if (r.rows > 0 || r.assets > 0) {
+      // 「有变化」= 数据变了**或者**本体铺回来了。只算数据的话，
+      // 一个纯代码应用（bento 文档没有数据）恢复成功却不进计数 ——
+      // 用户看到「0 个应用有变化」而首页确实多了一个，那是在骗人
+      if (r.rows > 0 || r.assets > 0 || r.code) {
         apps++;
       }
       rows += r.rows;
@@ -295,12 +300,13 @@ export class DataExport {
     const snapPoint: string = entry.snapshot === undefined ? '' : entry.snapshot;
     const parsed = parseSnapshot(snapPoint);
     if (parsed.snapshot === null) {
-      return { ok: false, rows: 0, assets: 0, note: parsed.error } as AppOutcome;
+      return { ok: false, rows: 0, assets: 0, code: false, note: parsed.error } as AppOutcome;
     }
     const remote: AppSnapshot = parsed.snapshot;
     const id: string = remote.appId;
     if (id.length === 0) {
-      return { ok: false, rows: 0, assets: 0, note: '有一条记录没有应用 id' } as AppOutcome;
+      return { ok: false, rows: 0, assets: 0, code: false,
+        note: '有一条记录没有应用 id' } as AppOutcome;
     }
 
     try {
@@ -308,9 +314,11 @@ export class DataExport {
       const html: string = entry.html === undefined ? '' : entry.html;
       const manifest: string = entry.manifest === undefined ? '' : entry.manifest;
       const installed: boolean = this.registry.readManifest(id) !== null;
+      let installedCode: boolean = false;
       if (!installed && html.length > 0 && manifest.length > 0) {
         this.local.writeAppFile(id, 'index.html', html);
         this.local.writeAppFile(id, 'manifest.json', manifest);
+        installedCode = true;
         hilog.info(DOMAIN, TAG, '补上应用本体：%{public}s', id);
       }
 
@@ -398,10 +406,10 @@ export class DataExport {
       hilog.info(DOMAIN, TAG, '%{public}s 导入：%{public}d 行，%{public}d 个附件（冲突 %{public}d）',
         id, appliedRows, changedAssets.length, result.conflicts);
       return { ok: true, rows: appliedRows, assets: changedAssets.length,
-        note: '' } as AppOutcome;
+        code: installedCode, note: '' } as AppOutcome;
     } catch (err) {
       hilog.error(DOMAIN, TAG, '导入 %{public}s 失败 %{public}s', id, JSON.stringify(err));
-      return { ok: false, rows: 0, assets: 0,
+      return { ok: false, rows: 0, assets: 0, code: false,
         note: `${id}：${explainFsError(err)}` } as AppOutcome;
     }
   }

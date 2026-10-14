@@ -127,6 +127,18 @@ export class WriteBatcher {
    * 读最近一条 DML 的影响行数。
    * 若这台设备的 SQLite 不可用（理论上不会），退化成 ROWS_UNKNOWN 而不是让整个
    * 批次回滚 —— 行数不准总好过写不进去。
+   *
+   * ## ⚠️ 2026-10-14 模拟器实测：这个数**恒为 0**
+   *
+   * 下面 `querySql('SELECT changes() AS n')` 在真机上拿到的是 0，而同一批里
+   * 的 INSERT 明明写进去了（证据：全新沙箱导入 7 行 → 库里 7 行、计数 0）。
+   * 原因：`changes()` 是**按连接**计的，而 RDB 的读走连接池里另一条连接 ——
+   * 它上面没有刚发生的那条 DML。
+   *
+   * 所以**别拿这个返回值做判断**。同步与备份两条路已经改成"提交了多少行"
+   * （见 `LocalStore.applyRows`）；这里保留原样是因为
+   * `CollectionApi.update/remove` 还在把它回给 H5 应用，那两处的修正要先
+   * 定下"匹配行数 vs 实际改动行数"的口径（记在 TODO.md 的 1.0.5 一节）。
    */
   private async readChanges(): Promise<number> {
     if (this.changesUnsupported) {

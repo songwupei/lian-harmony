@@ -198,6 +198,22 @@ export class LocalStore {
    *
    * 合并结果里大部分行和本机一模一样。不过滤的话，一次同步会提交几千条
    * 什么都没改的 UPDATE —— 慢，而且平白让库变脏。
+   *
+   * ## 返回值是"提交了多少行"，不再是 `changes()` 报的"影响多少行"
+   *
+   * 2026-10-14 模拟器实测：**`SELECT changes()` 在真机上恒返回 0**。
+   * `WriteBatcher.readChanges()` 是 await `store.querySql()` 拿的，而 RDB 的
+   * 读走的是连接池里另一条连接 —— `changes()` 是**按连接**计的，在那边自然
+   * 是 0。证据：全新沙箱里导入 7 行 todo，数据一条不少地落库了，
+   * 而计数是 0（那次导出的提示写着「0 行记录」，翻库才确认数据是好的）。
+   *
+   * 后果不只是难看：`SyncEngine.syncOne` 用 `report.rowsApplied > rowsBefore`
+   * 判断"这一轮到底动没动数据"，恒 0 会让它永远判"没动"。
+   *
+   * 所以这里不再依赖 `changes()`：调用方（`SyncEngine.applyLocally`、
+   * `rollbackData`、`DataExport`）传进来的都是**先和本机比对过、确实要写**的
+   * 行，条数本身就是答案。与 guard 的唯一偏差是理论上"读快照之后、写之前应用
+   * 刚好又写了同一行"的那种竞争 —— 那几个字节的误差不值得再引一条连接语义。
    */
   async applyRows(appId: string, rows: Row[]): Promise<number> {
     const sql: string =
@@ -211,22 +227,22 @@ export class LocalStore {
       `data_json = excluded.data_json ` +
       `WHERE excluded._updated_at >= ${DOC_RECORDS}._updated_at`;
 
-    let applied: number = 0;
     let chunk: Row[] = [];
     for (let i = 0; i < rows.length; i++) {
       const r: Row = rows[i];
       chunk.push(r);
       if (chunk.length >= BATCH) {
-        applied += await this.submitChunk(sql, chunk, (x: Row) => [
+        await this.submitChunk(sql, chunk, (x: Row) => [
           appId, x.collection, x.id, x.createdAt, x.updatedAt, x.deleted, x.doc
         ]);
         chunk = [];
       }
     }
-    applied += await this.submitChunk(sql, chunk, (x: Row) => [
+    await this.submitChunk(sql, chunk, (x: Row) => [
       appId, x.collection, x.id, x.createdAt, x.updatedAt, x.deleted, x.doc
     ]);
-    return applied;
+    // 提交了多少条就是多少条 —— 不读 changes()，理由见方法注释
+    return rows.length;
   }
 
   /** 附件行。和文档同一套 guard */
@@ -244,20 +260,19 @@ export class LocalStore {
       `WHERE excluded._updated_at >= ${ASSETS_TABLE}._updated_at`;
 
     let chunk: AssetRow[] = [];
-    let applied: number = 0;
     for (let i = 0; i < rows.length; i++) {
       chunk.push(rows[i]);
       if (chunk.length >= BATCH) {
-        applied += await this.submitChunk(sql, chunk, (x: AssetRow) => [
+        await this.submitChunk(sql, chunk, (x: AssetRow) => [
           appId, x.id, x.belongsTo, x.mime, x.bytes, x.createdAt, x.updatedAt, x.deleted
         ]);
         chunk = [];
       }
     }
-    applied += await this.submitChunk(sql, chunk, (x: AssetRow) => [
+    await this.submitChunk(sql, chunk, (x: AssetRow) => [
       appId, x.id, x.belongsTo, x.mime, x.bytes, x.createdAt, x.updatedAt, x.deleted
     ]);
-    return applied;
+    return rows.length;   // 同 applyRows：不读 changes()
   }
 
   /**
@@ -266,11 +281,15 @@ export class LocalStore {
    * **`submit` 之间不能出现 `await`** —— 一 await 就换了一轮微任务，
    * 队列被推下去执行，后面那些就落到下一批了（各是一个事务）。
    * 这里整个 for 循环是同步的，所以它们确实在同一批里。
+   *
+   * **不等 `submit` 返回的行数**：那个数在真机上是 0（`changes()` 走的是
+   * 连接池里另一条连接，见 `applyRows` 的注释）。只等"这一批落了没有" ——
+   * `flush()` 会等到事务提交，抛错也照样抛给调用方。
    */
   private async submitChunk<T>(sql: string, chunk: T[],
-    argsOf: (item: T) => relationalStore.ValueType[]): Promise<number> {
+    argsOf: (item: T) => relationalStore.ValueType[]): Promise<void> {
     if (chunk.length === 0) {
-      return 0;
+      return;
     }
     const pending: Promise<number>[] = [];
     for (let i = 0; i < chunk.length; i++) {
@@ -282,12 +301,7 @@ export class LocalStore {
       pending.push(p);
     }
     await this.batcher.flush();
-    const counts: number[] = await Promise.all(pending);
-    let sum: number = 0;
-    for (let i = 0; i < counts.length; i++) {
-      sum += counts[i];
-    }
-    return sum;
+    await Promise.all(pending);
   }
 
   /** meta 批量落地。走 MetaApi 的缓存实例 —— 自己开一份会读到旧值 */
