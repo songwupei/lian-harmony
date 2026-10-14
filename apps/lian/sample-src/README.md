@@ -1,15 +1,23 @@
-# 随包示例的**源**
+# 示例的**源**（1.0.5 起不再随包）
 
-`samples/` 里那三个是**产物**，这里是它们的源。放这儿而不是 `rawfile/` 里，
+`samples/` 里那三个曾经是**产物**，这里是它们的源。放这儿而不是 `rawfile/` 里，
 因为 `HtmlImporter` 会扫 `rawfile/samples/` 下的每个 `.html` 并各自导成一个应用 ——
 把源放那儿的话，示例会以两种身份各出现一次。
 
+> **2026-10-14（1.0.5）：`rawfile/samples/` 整个目录退出随包。**
+> 这是「删除所有内置文件」那条要求的落地 —— 市场版是容器，开箱体验靠用户
+> 自己导入，不靠预置；而且随包示例已经让这个应用被审核打过两轮（3.4
+> 「含测试数据」）。三个示例的 appId 都进了 `RetiredSamples` 名单。
+>
+> 这份说明**保留下来**，因为源和打包命令还在、还能用：要重新随包，把产物
+> 打回 `entry/src/main/resources/rawfile/samples/`、并从 `RetiredSamples`
+> 的名单里把对应条目删掉（不清退的话，老设备上刚铺下去的示例会被首启
+> 清掉）。下面每节末尾都标了这一点。
+
 ```
 apps/lian/
-├── entry/src/main/resources/rawfile/samples/   ← 打进 HAP，用户装完就看得到
-│   ├── demo-todo.capsule         Todo List
-│   ├── demo-bento.bento.html     奁 · 三种格式
-│   └── demo-html.html            随手记 · .html 示例
+├── entry/src/main/resources/rawfile/   ← 打进 HAP
+│   └── （1.0.5 起没有 samples/ —— 见上面那段）
 ├── sample-src/          ← 源（这份说明）
 │   └── todo-src/Todo List.capsule   桌面版 Capsule 导出的原件（别改）
 └── dev-samples/         ← 开发时的参考，**不进包**
@@ -95,7 +103,11 @@ appId 加进 `services/RetiredSamples.ets` 的 `RETIRED` 名单**，容器首启
 的未必等于旧设备上的目录名（`RetiredSamples` 文件头有详细说明）。
 
 从未出过市场的开发期示例（如 0.1.x 那四种 HTML）不用登记。目前名单里
-三条：电梯游戏（1.0.0）、相册（1.0.1 / 1.0.2）、内置「示例 · 清单」（≤1.0.0）。
+六条：电梯游戏（1.0.0）、相册（1.0.1 / 1.0.2）、内置「示例 · 清单」（≤1.0.0），
+以及 1.0.5 一起退出的三条 —— Todo List（1.0.2–1.0.4）、奁 · 三种格式
+（≤1.0.4）、随手记 · .html 示例（≤1.0.4）。后三条的 appId 是**算出来的**
+（三个导入器各自的 djb2 + 文件里的来源名），算法和来源写在
+`RetiredSamples` 的类注释里；改名单前先核一遍那一段。
 
 ## ⚠️ 改了内容就要改版本号
 

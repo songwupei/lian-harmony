@@ -18,6 +18,7 @@ import { BentoUpdater } from './BentoUpdater';
 import { FileExporter } from './FileExporter';
 import { CapsuleExporter } from './CapsuleExporter';
 import { Permissions } from './Permissions';
+import { DataExport } from './DataExport';
 import { SyncConfig } from './sync/SyncConfig';
 import { LocalStore } from './sync/LocalStore';
 import { SyncEngine } from './sync/SyncEngine';
@@ -57,6 +58,8 @@ export class LianHost {
   private packager: CapsuleExporter | null = null;
   /** 同步引擎。字段名不能和 `syncEngine()` 这个 getter 撞（ArkTS 共用一个命名空间） */
   private engine: SyncEngine | null = null;
+  /** 本机数据备份（导出 / 导入）。字段名同样避开 `dataExport()` */
+  private backup: DataExport | null = null;
   private ready: boolean = false;
 
   static get(): LianHost {
@@ -92,9 +95,13 @@ export class LianHost {
     // 同步配置。**必须在任何 load/save 之前** —— 它自己会检查并抛异常，
     // 而不是返回一组看起来正常的默认值（咿呀毅芽在这上面栽过，见 SyncConfig 注释）
     await SyncConfig.init(context);
-    this.engine = new SyncEngine(
-      new LocalStore(this.rdb, this.writeBatcher, this.meta, this.appRegistry, context.filesDir),
-      this.appRegistry);
+    // LocalStore 是无状态的读写包装，两条路**共用同一个实例**：
+    // 网盘同步（engine）和本机备份（dataExport）必须用同一套读法 ——
+    // 各自 new 一份的话，两边对"一行算不算变了"的判断迟早会岔开
+    const local: LocalStore = new LocalStore(this.rdb, this.writeBatcher, this.meta,
+      this.appRegistry, context.filesDir);
+    this.engine = new SyncEngine(local, this.appRegistry);
+    this.backup = new DataExport(context, local, this.appRegistry, this.exporter);
     await this.appRegistry.seedBuiltins();
     // 清退"随过旧版本包、现已退出随包"的示例。必须在导入器和首页 scan() 之前：
     // 升级不清沙箱，旧示例（电梯游戏带着开发存档）会留在首页上，审核判测试数据
@@ -247,6 +254,19 @@ export class LianHost {
       throw new Error('LianHost 尚未初始化');
     }
     return this.engine;
+  }
+
+  /**
+   * 本机数据备份（导出 / 从文件导入）。**不经过网络**。
+   *
+   * 市场版（`Cap.ONLINE = false`）里这是数据唯一的搬迁通道，
+   * 自用版里它和网盘同步并存 —— 各自的意义见 `DataExport` 的类注释。
+   */
+  dataExport(): DataExport {
+    if (this.backup === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.backup;
   }
 
   /** 为某个应用造一个桥接实例。appId 是唯一可信来源，H5 无法覆盖。 */

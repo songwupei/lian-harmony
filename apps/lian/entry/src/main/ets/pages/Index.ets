@@ -14,6 +14,7 @@ import { PackedApp } from '../services/CapsuleExporter';
 import { SaveOutcome } from '../services/FileExporter';
 import { readAllBytes } from '../services/FileAccess';
 import { Privacy } from '../services/Privacy';
+import { ONLINE } from '../services/Cap';
 import { openUrl, PRIVACY_URL } from '../services/Links';
 
 const TAG: string = 'Index';
@@ -143,9 +144,13 @@ struct Index {
        * 某个应用。绝大多数情况下这个方法立刻返回（没配网盘、或者十分钟内
        * 刚同步过），真跑起来的那次也是背景进行。
        *
-       * 它内部自己吞掉异常，所以这里不用 catch。
+       * 它内部自己吞掉异常，所以这里不用 catch。**市场版（ONLINE=false）
+       * 由引擎自己直接返回**（那里也有一道判断，两处都写不是重复 ——
+       * 一条是"这个包没有这条路"，一条是"这个调用点别去碰它"）。
        */
-      LianHost.get().syncEngine().maybeAutoSync();
+      if (ONLINE) {
+        LianHost.get().syncEngine().maybeAutoSync();
+      }
       return;
     }
     if (attempt > 50) {
@@ -271,7 +276,12 @@ struct Index {
         this.openPermissions(app);
       }
     ];
-    if (app.format === AppFormat.BENTO) {
+    /*
+     * 「更新运行时」要联网（从 bento.page 下载约 700KB）。市场版
+     * （ONLINE=false）没有 INTERNET 权限，留着它就是一个**点了必然失败**的
+     * 按钮 —— 审核断网试一下就能得到一条新的审核意见。整项不出现。
+     */
+    if (ONLINE && app.format === AppFormat.BENTO) {
       buttons.push({ text: '更新运行时', color: Lacquer.GILT });
       actions.push(() => {
         this.updateRuntime(app);
@@ -319,7 +329,10 @@ struct Index {
 
   private menuHint(app: AppManifest): string {
     if (app.format === AppFormat.BENTO) {
-      return '导出会存成一份 .bento.html；更新运行时不会动文档内容。';
+      // 市场版没有「更新运行时」这一项（见 showAppMenu），提示里也不提它
+      return ONLINE
+        ? '导出会存成一份 .bento.html；更新运行时不会动文档内容。'
+        : '导出会存成一份 .bento.html。移除会删掉应用，数据留在奁里。';
     }
     if (app.format === AppFormat.CAPSULE) {
       return '导出会把界面和存档打包回一个 .capsule。移除会删掉应用，数据留在奁里。';
@@ -802,11 +815,22 @@ struct Index {
           .width('100%')
           .margin({ top: 12 })
 
-        Text('· 不收集任何个人信息：没有账号、没有统计、没有崩溃上报，' +
-          '也没有属于奁的服务器\n\n' +
-          '· 你导入的文件和它们的全部数据只存在这台设备上\n\n' +
-          '· 联网只有两处：「更新 bento 运行时」（点了才下载）和' +
-          '「网盘同步」（要你自己配置，不配就不会发生）')
+        /*
+         * 首启这一屏的摘要**按 ONLINE 出两份**。市场版是纯本地单机，
+         * 说"联网只有两处"就是与实现不符 —— 隐私声明和实现不一致，
+         * 本身就是审核问题（见 services/Settings 与线上完整版那两处的同步要求）。
+         */
+        Text(ONLINE
+          ? ('· 不收集任何个人信息：没有账号、没有统计、没有崩溃上报，' +
+            '也没有属于奁的服务器\n\n' +
+            '· 你导入的文件和它们的全部数据只存在这台设备上\n\n' +
+            '· 联网只有两处：「更新 bento 运行时」（点了才下载）和' +
+            '「网盘同步」（要你自己配置，不配就不会发生）')
+          : ('· 不收集任何个人信息：没有账号、没有统计、没有崩溃上报，' +
+            '也没有属于奁的服务器\n\n' +
+            '· 你导入的文件和它们的全部数据只存在这台设备上\n\n' +
+            '· 这个应用不联网：没有网络功能，也不会发出任何网络请求\n\n' +
+            '· 换设备或备份：用「设置 → 数据备份」导出成一个文件带走'))
           .fontSize(13)
           .lineHeight(21)
           .fontColor(Lacquer.INK_MUTED)

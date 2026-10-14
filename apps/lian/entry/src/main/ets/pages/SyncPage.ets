@@ -5,25 +5,32 @@ import { buildInfo, BuildInfo } from '../services/BuildInfo';
 import { SyncConfig, DavConfig, DEFAULT_BASE, DEFAULT_ROOT } from '../services/sync/SyncConfig';
 import { WebDavBackend, SecretStore, CheckStep } from 'lianSync';
 import { LianHost } from '../services/LianHost';
+import { ONLINE } from '../services/Cap';
+import { ExportOutcome, ImportOutcome } from '../services/DataExport';
 import { SyncReport, HistoryEntry } from '../services/sync/SyncEngine';
 
 const TAG: string = 'SyncPage';
 
 /**
- * 网盘同步设置。
+ * 网盘同步设置 / 数据备份。
  *
- * ## 这一页现在只做「配置 + 测试连接」，不同步任何数据
+ * ## 两分支共用这一页，内容按 `ONLINE` 出两份
  *
- * 分两步是有意的：先把"能不能连上"这件事独立出来验通，再让引擎去动数据。
- * 混在一起的话，出了问题分不清是配置错、网络错、还是合并逻辑错 ——
- * 而这三类的排查方向完全不同。
+ *   自用版（ONLINE=true）：整页都是网盘同步 —— 配置、测试连接、立即同步、
+ *     历史版本回滚、全链路诊断（pages/DavProbe 挂在这一页底部）。
+ *     底部多一节「本机数据备份」：网盘账号被回收、或者只想留一份离线底时用它。
+ *   市场版（ONLINE=false）：没有网盘这条路。整页只剩「本机数据备份」——
+ *     导出成一个文件 / 从文件导入，全程不经过网络（services/DataExport）。
+ *
+ * **每一节都按能力出现，不是按分支名**：市场版里如果还渲染出"服务器 / 账号"
+ * 那一节，用户填了也连不出去 —— 那比没有更糟。
  *
  * ## 密码不回显
  *
  * 已经存过密码时，输入框是空的、下面写「留空则不修改」。**不是**把明文塞回
  * 输入框里 —— 那一屏是给人看的，旁边站着谁不知道。要改就重新输一遍。
  *
- * ## 两件事必须让用户看见
+ * ## 两件事必须让用户看见（网盘那一半）
  *
  * 1. **Huks 可不可用**。不可用时会退回明文存（功能不受影响），但
  *    "用户以为加密了而其实没有"比不加密更糟，所以这一条要显式说出来。
@@ -52,6 +59,10 @@ struct SyncPage {
   @State historyLoaded: boolean = false;
   /** 正在确认回滚的那一条。空串 = 没有 */
   @State pendingRollback: string = '';
+  /** 「本机数据备份」的结果行与忙碌标记（导出/导入各自独立于同步的 busy） */
+  @State dataMsg: string = '';
+  @State dataOk: boolean = true;
+  @State dataBusy: boolean = false;
 
   /** 已存的密码。**不是 @State** —— 它不需要参与渲染，越少地方经手越好 */
   private storedSecret: string = '';
@@ -92,6 +103,11 @@ struct SyncPage {
   }
 
   aboutToAppear(): void {
+    // 市场版没有网盘这条路：连配置都不去读 —— 读了也只是给一个没人会看的
+    // 表单填上值，而且失败时还会在这一页顶上留一条"读取配置失败"的红字
+    if (!ONLINE) {
+      return;
+    }
     this.huksOk = SecretStore.available;
     SyncConfig.load().then((cfg: DavConfig | null) => {
       if (cfg !== null) {
@@ -110,6 +126,46 @@ struct SyncPage {
       this.notice = '读取配置失败：' + describe(err);
       this.noticeOk = false;
     });
+  }
+
+  /* ---------------- 本机数据备份 ----------------
+   *
+   * 全程不经过网络（services/DataExport）。**两个分支都显示** ——
+   * 这是"数据属于你"的功能，不跟同步绑在一起：网盘用户也能拿它做离线备份，
+   * 市场版用户更是只有这一条换设备的路。
+   */
+
+  private async doExport(): Promise<void> {
+    if (this.dataBusy) {
+      return;
+    }
+    this.dataBusy = true;
+    this.dataOk = true;
+    this.dataMsg = '正在导出…';
+    const r: ExportOutcome = await LianHost.get().dataExport()
+      .exportAll(this.buildId.versionName);
+    this.dataBusy = false;
+    this.dataOk = r.ok;
+    this.dataMsg = r.msg;
+  }
+
+  /**
+   * 导入。**合并，不覆盖**（见 DataExport 的类注释）—— 所以不需要二次确认：
+   * 最坏的结果是"多了一些本机没有的记录"，而不是"本机的没了"。
+   */
+  private async doImport(): Promise<void> {
+    if (this.dataBusy) {
+      return;
+    }
+    this.dataBusy = true;
+    this.dataOk = true;
+    this.dataMsg = '选择备份文件…';
+    const r: ImportOutcome = await LianHost.get().dataExport().pickAndImport();
+    this.dataBusy = false;
+    this.dataOk = r.ok;
+    this.dataMsg = r.msg;
+    // 导入动了本机数据：如果这台设备开着网盘同步，下一次自动同步会把它推上去
+    // （指纹变了，不需要在这里额外触发）；首页的应用列表回来时会自己重扫
   }
 
   /** 当前生效的密码：输入框里有就用新的，没有就用存着的 */
@@ -325,7 +381,8 @@ struct SyncPage {
         .onClick(() => {
           router.back();
         })
-      Text('网盘同步')
+      /* 市场版（ONLINE=false）这一页只剩本地备份 —— 标题跟着能力改 */
+      Text(ONLINE ? '网盘同步' : '数据备份')
         .fontSize(16)
         .fontWeight(FontWeight.Medium)
         .fontColor(Lacquer.INK)
@@ -547,6 +604,73 @@ struct SyncPage {
     })
   }
 
+  /**
+   * 「本机数据备份」：把全部应用和数据存成一个文件 / 从文件并回来。
+   * **不经过网络，两个分支都显示**（理由见页头注释）。
+   *
+   * 忙碌标记用独立的 `dataBusy`，不复用同步那个 `busy`：导出要等用户选位置，
+   * 中途去点「立即同步」不该被挡住，反过来也一样。
+   */
+  @Builder
+  backupSection() {
+    this.sectionTitle('本机数据备份')
+    Column() {
+      Row({ space: 12 }) {
+        Row() {
+          Text(this.dataBusy ? '请稍候…' : '导出到文件')
+            .fontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#FFFFFF')
+        }
+        .layoutWeight(1)
+        .height(50)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(Lacquer.ACCENT)
+        .borderRadius(Lacquer.RADIUS_PILL)
+        .onClick(() => {
+          this.doExport();
+        })
+
+        Row() {
+          Text('从文件导入')
+            .fontSize(16)
+            .fontColor(Lacquer.INK)
+        }
+        .layoutWeight(1)
+        .height(50)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(Lacquer.SURFACE)
+        .borderRadius(Lacquer.RADIUS_PILL)
+        .border({ width: 1, color: Lacquer.HAIRLINE })
+        .onClick(() => {
+          this.doImport();
+        })
+      }
+      .width('100%')
+      .opacity(this.dataBusy ? 0.6 : 1)
+
+      if (this.dataMsg.length > 0) {
+        Text(this.dataMsg)
+          .fontSize(14)
+          .fontColor(this.dataOk ? Lacquer.GILT : Lacquer.ACCENT)
+          .width('100%')
+          .margin({ top: 12 })
+      }
+
+      this.paragraph(ONLINE
+        ? ('把全部应用和数据（含图片附件）存成一个 JSON 文件，存到哪由你在系统' +
+          '面板里选。全程不经过网络 —— 网盘账号被回收、或者只想留一份离线底，' +
+          '用它。')
+        : ('把全部应用和数据（含图片附件）存成一个 JSON 文件 —— 换设备时' +
+          '在新设备上选它「从文件导入」即可。全程不经过网络，这是这个版本' +
+          '搬数据的通道。'))
+      this.paragraph('导入是合并，不是覆盖：本机已有的记录不会被改动，重复导入也不会重复。' +
+        '备份里带着应用本体，新设备上导入完就能直接打开。')
+    }
+    .panelStyle()
+    .margin({ top: 0 })
+  }
+
   build() {
     Column() {
       this.header()
@@ -559,6 +683,22 @@ struct SyncPage {
 
       Scroll() {
         Column() {
+          /*
+           * ── 整页按能力出两份（见 services/Cap.ets）──
+           *
+           * 市场版（ONLINE=false）：这一页只剩「本机数据备份」，而且它是
+           * **第一屏** —— 用户进这一页就是为了搬数据，别的什么都没有。
+           */
+          if (!ONLINE) {
+            this.backupSection()
+          }
+
+          /*
+           * 以下全部是网盘同步那半，市场版整段不出现 ——
+           * 包括成功/失败提示行（`notice`）和测试连接的逐步结果（`checks`）：
+           * 它们都只由网盘动作写，留着只是死代码渲染。
+           */
+          if (ONLINE) {
           /*
            * 这一节回答"它到底动了什么"。
            *
@@ -784,6 +924,16 @@ struct SyncPage {
               this.paragraph(this.lastSyncAt)
             }
             .panelStyle()
+          }
+          }   // ← ONLINE 那半到此为止
+
+          /*
+           * 自用版把备份放在**最后**：网盘是这一页的主角，离线备份是顺带 ——
+           * 放在中间会把"填服务器 → 测试连接 → 立即同步"这条主动线打断。
+           * （市场版在开头，见上面那段。）
+           */
+          if (ONLINE) {
+            this.backupSection()
           }
 
           Text('  ')

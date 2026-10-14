@@ -2,6 +2,7 @@ import { relationalStore } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { RdbManager } from '../db/RdbManager';
 import { nowIso } from '../bridge/IdGen';
+import { ONLINE } from './Cap';
 
 const TAG: string = 'Permissions';
 
@@ -29,8 +30,18 @@ export interface PermissionInfo {
   available: boolean;
 }
 
+/**
+ * `network` 的可用性跟着**构建能力位**走（见 `services/Cap.ets`）。
+ *
+ * 市场版（`ONLINE = false`）没有 INTERNET 权限 —— 页面里的请求一个都发不出去。
+ * 这时候还把「访问网络」显示成一个能拨的开关，等于对用户撒谎：拨过去也
+ * 不会发生任何事。显示成"容器提供不了"才是实话，和 `ai` 同一个形制。
+ *
+ * 它同时也是**审计口径**：提审包里这张表的 available 位和 `module.json5`
+ * 的权限清单必须对得上，两边一起看才是"这个容器能做什么"。
+ */
 export const KNOWN_PERMISSIONS: PermissionInfo[] = [
-  { id: 'network', reason: '访问网络', available: true },
+  { id: 'network', reason: '访问网络', available: ONLINE },
   { id: 'ai', reason: '使用 AI 功能', available: false }
 ];
 

@@ -25,9 +25,15 @@
     // AppRunner 打开 `Web.metaViewport` —— **平板 UA 不含 "Mobile"，
     // ArkWeb 默认不解析 viewport meta**，不开这条"应用吃满画布"是空的；
     // 大屏设备不再被收回竖屏。手机上版式逐像素不变。
+    // **2026-10-14 → 1.0.5**：回应「单机APP」审核反馈（见 replay/1.0.4.md）。
+    // 提审分支 harmony-market 是纯本地单机：没有网盘同步、没有「更新运行时」、
+    // 不声明 INTERNET 权限；数据搬迁走新增的「数据备份」导出/导入
+    // （services/DataExport）。**samples/ 三个随包示例整个退出随包**，
+    // 对应的 appId 进 RetiredSamples 名单。两分支的唯一代码差异是
+    // services/Cap.ets 里的 ONLINE。见 TODO.md 第〇节。
     // HarmonyOS 要求它只能增不能减，改版本时两个字段一起改。
-    "versionCode": 1000004,
-    "versionName": "1.0.4",
+    "versionCode": 1000005,
+    "versionName": "1.0.5",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

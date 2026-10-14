@@ -5,6 +5,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { Lacquer } from '../components/Tokens';
 import { LianHost } from '../services/LianHost';
 import { Theme, THEME_AUTO, THEME_LIGHT, THEME_DARK } from '../services/Theme';
+import { ONLINE } from '../services/Cap';
 import { openUrl, PRIVACY_URL } from '../services/Links';
 import { SUPPORTED_API_VERSION } from '../web/ShimInjector';
 import { buildInfo, BuildInfo } from '../services/BuildInfo';
@@ -283,16 +284,20 @@ struct Settings {
           .panelStyle()
 
           /*
-           * ── 网盘同步 ──
+           * ── 网盘同步 / 数据备份 ──
            *
-           * 这里的入口是**同步设置页**（pages/SyncPage）：填服务器和账号、
-           * 测连接、立即同步、看上次结果、回滚到历史版本。
+           * 两分支共用同一个入口页（pages/SyncPage），但这一节的名字和说法
+           * 按 `ONLINE` 出两份（见 services/Cap.ets）：
            *
-           * 全链路诊断（pages/DavProbe）不在这条路上，它挂在同步页底部 ——
-           * 那是开发期用来证伪传输层假设的（非标准方法发不发得出去、条件写
-           * 失败是不是真的返回 412），不是给用户日常用的。
+           *   自用版：整节讲网盘同步（填服务器和账号、测连接、立即同步、
+           *           历史版本回滚、全链路诊断 —— 诊断页挂在这一页底部）。
+           *   市场版：没有网盘这条路，这一节只剩「数据备份」——
+           *           导出成一个文件 / 从文件导入，不经过网络。
+           *
+           * **入口文案必须跟着能力走**：市场版还写"填服务器和账号"的话，
+           * 用户进去找不到那个东西，等于自曝包和文案对不上。
            */
-          this.sectionTitle('网盘同步')
+          this.sectionTitle(ONLINE ? '网盘同步' : '数据备份')
           Column() {
             /*
              * **能点的那个放最前面。**
@@ -302,7 +307,7 @@ struct Settings {
              * "还没发布"是补充信息，不是标题。
              */
             Row() {
-              Text('同步设置')
+              Text(ONLINE ? '同步设置' : '导出 / 导入')
                 .fontSize(Lacquer.SIZE_BODY)
                 .fontColor(Lacquer.GILT)
                 .layoutWeight(1)
@@ -319,9 +324,12 @@ struct Settings {
             })
             Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
               .margin({ top: 4, bottom: 4 })
-            this.paragraph('填服务器和账号，测连接。配好之后「立即同步」会把应用本体、' +
-              '数据和图片传到你自己的网盘 —— 换台设备装回来就行。' +
-              '没配就没有这回事。')
+            this.paragraph(ONLINE
+              ? ('填服务器和账号，测连接。配好之后「立即同步」会把应用本体、' +
+                '数据和图片传到你自己的网盘 —— 换台设备装回来就行。' +
+                '没配就没有这回事。')
+              : ('把全部应用和数据导出成一个文件（存哪由你在系统面板里选），' +
+                '换设备时在新设备上选它导入即可。全程不经过网络。'))
           }
           .panelStyle()
 
@@ -345,14 +353,23 @@ struct Settings {
              * ⚠️ 这段是**纯文本**，`paragraph()` 不做 markdown —— 写 `**粗体**`
              * 会连同星号一起显示出来。要强调就用「」。
              */
-            this.paragraph('联网只发生在两处：\n\n' +
-              '·「更新 bento 运行时」从 bento.page 下载运行时 —— 你点了才下载。\n\n' +
-              '·「网盘同步」把数据上传到你自己配置的 WebDAV 服务器（坚果云等）。' +
-              '配好之后，打开奁时会自动拉一次（距上次超过十分钟才做），' +
-              '设置页里也有「立即同步」。这一项你没配就不会发生。')
-            this.paragraph('每个应用的联网能力可以在「长按应用 → 权限」里单独关掉。' +
-              '关掉之后它在系统层面就发不出请求 —— 不是「建议它别连」，' +
-              '是浏览器直接拦住。')
+            this.paragraph(ONLINE
+              ? ('联网只发生在两处：\n\n' +
+                '·「更新 bento 运行时」从 bento.page 下载运行时 —— 你点了才下载。\n\n' +
+                '·「网盘同步」把数据上传到你自己配置的 WebDAV 服务器（坚果云等）。' +
+                '配好之后，打开奁时会自动拉一次（距上次超过十分钟才做），' +
+                '设置页里也有「立即同步」。这一项你没配就不会发生。')
+              : ('这个应用不联网：包里没有网络功能，也不会发出任何网络请求。\n\n' +
+                '应用运行时想联网也连不出去 —— 容器不带网络能力，' +
+                '浏览器层面直接拦住。\n\n' +
+                '换设备、备份：用上面「数据备份」导出成一个文件带走。'))
+            this.paragraph(ONLINE
+              ? ('每个应用的联网能力可以在「长按应用 → 权限」里单独关掉。' +
+                '关掉之后它在系统层面就发不出请求 —— 不是「建议它别连」，' +
+                '是浏览器直接拦住。')
+              : ('「长按应用 → 权限」里能看到这个容器不提供的能力：' +
+                '联网和 AI 都显示为「容器提供不了」—— 不是被关掉了，' +
+                '是这个版本根本没有这项能力。'))
 
             /*
              * 完整版的入口。这一节是**摘要**；完整版有权限逐条说明、第三方

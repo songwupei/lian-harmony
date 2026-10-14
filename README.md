@@ -37,8 +37,25 @@
 | 按应用关联网 | CSP 层面拦截，实测 `connect-src 'none'` 时请求 4ms 内失败 |
 | bento 运行时更新 | 篡改字节 → 更新 → 逐字节还原一致 |
 
-**还没做的**：`.capsule` 里的资产导出。（网盘同步已落地；应用市场 1.0.0
-提审被打回，1.0.1 修复后重提 —— 见 `TODO.md`。）
+**还没做的**：`.capsule` 里的资产导出。（网盘同步已落地；1.0.5 起
+`services/DataExport` 提供不经过网络的整机导出 / 导入；应用市场那条线
+1.0.0–1.0.4 各因审核意见打回过，最新一轮见 `replay/1.0.4.md` 与 `TODO.md`。）
+
+## 两个分支
+
+和咿呀毅芽同一套：**`harmony`（自用主线）** 与 **`harmony-market`（提审）**。
+两分支的代码差异只有一处 —— `entry/src/main/ets/services/Cap.ets` 里的
+`ONLINE`（自用 true / 市场 false），提审分支另需去掉 `module.json5` 的
+INTERNET 权限。市场版是**纯本地单机**：没有网盘同步、没有「更新运行时」，
+数据搬迁走「设置 → 数据备份」的导出 / 导入。
+
+```bash
+# 提审包（必须在 harmony-market 上；自用分支上跑会被脚本拒绝）
+apps/lian/tools/build-and-sign.sh --release
+```
+
+改动市场分支时：正常在 `harmony` 上提交，然后 `git checkout harmony-market
+&& git merge harmony`，冲突**只该出现在 Cap.ets**（那是唯一的长期差异）。
 
 ## 构建
 

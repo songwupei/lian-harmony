@@ -4,6 +4,7 @@ import { Lacquer } from '../components/Tokens';
 import { probeJianguoyun, probeConnectivity, diagnoseWebDav, ProbeReport, ProbeStep,
   TransportEntry, NetCheck, JIANGUOYUN_DAV } from 'lianSync';
 import { buildInfo, BuildInfo } from '../services/BuildInfo';
+import { ONLINE } from '../services/Cap';
 
 const TAG: string = 'DavProbe';
 
@@ -213,6 +214,22 @@ struct DavProbe {
     .borderRadius(Lacquer.RADIUS_PANEL)
     .border({ width: 1, color: Lacquer.HAIRLINE })
     .margin({ top: 12 })
+  }
+
+  /**
+   * 市场版（ONLINE=false）没有网盘这条路。
+   *
+   * 这一页在包里的**入口已经没有了**（SyncPage 里那个链接在 ONLINE 分支里），
+   * 但页面本身还注册在 `main_pages.json`（那是第三个文件差异，不值得为它破
+   * "两分支只差一个常量"的规矩）。所以加这道兜底：万一被什么方式打开，
+   * 立刻退回去 —— 免得露一个"填账号密码、测坚果云"的页面出来。
+   *
+   * 就算真停在这一页也什么都做不了：包没有 INTERNET 权限，请求发不出去。
+   */
+  aboutToAppear(): void {
+    if (!ONLINE) {
+      router.back();
+    }
   }
 
   build() {

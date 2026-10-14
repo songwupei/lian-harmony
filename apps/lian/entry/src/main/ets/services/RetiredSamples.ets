@@ -33,15 +33,21 @@ const KEY: string = 'retired.samples.cleaned';
  *
  * ## 清单的收录规则
  *
- * 只收**随过已提交市场的构建**的示例（含被打回的版本）—— 目前三条：
+ * 只收**随过已提交市场的构建**的示例（含被打回的版本）—— 目前六条：
  * 1.0.0 的「电梯游戏」与 1.0.1 / 1.0.2 的「相册」（同一个
  * `samples/demo-capsule.capsule` 文件名换过两次内容）、内置「示例 · 清单」
- * （`rawfile/apps/com.example.demo`）。0.1.x 开发期随过包的四种 HTML 示例
- * （海报 / 便签 / 看板 / 发票）从未出过市场，留在设备上的长按移除即可，
- * 不在这里代劳 —— 免得动到用户自己导入的同名应用。
+ * （`rawfile/apps/com.example.demo`）、以及 1.0.2–1.0.4 的「Todo List」和
+ * 从 1.0.0 起就在包里的「奁 · 三种格式」「随手记 · .html 示例」。0.1.x
+ * 开发期随过包的四种 HTML 示例（海报 / 便签 / 看板 / 发票）从未出过市场，
+ * 留在设备上的长按移除即可，不在这里代劳 —— 免得动到用户自己导入的同名应用。
  *
  * **示例退出随包时，把它的 appId 加进 `RETIRED`** —— 移出包 ≠ 从设备上
  * 消失，这条规则和 `sample-src/README.md` 里那段是同一件事。
+ *
+ * 1.0.5 这次是**整个 `rawfile/samples/` 退出随包**（「删除所有内置文件」），
+ * 三个示例一次性全加了进来。它们的 appId 用三个导入器各自那套 djb2
+ * （`shortHash`）现算、再和文件里的原始名字对过一遍 ——
+ * 三条都写死在上面的名单里。
  *
  * `name` 是护栏：appId 撞上了但名字对不上，说明那是用户自己导入的另一个
  * 应用，跳过。
@@ -62,7 +68,14 @@ interface RetiredSample {
 const RETIRED: RetiredSample[] = [
   { appId: 'capsule.app-81ff9308', name: '电梯游戏', shippedIn: '1.0.0 的 samples/demo-capsule.capsule' },
   { appId: 'capsule.app-005b7f71', name: '相册', shippedIn: '1.0.1 / 1.0.2 的 samples/demo-capsule.capsule' },
-  { appId: 'com.example.demo', name: '示例 · 清单', shippedIn: '≤1.0.0 的 rawfile/apps/' }
+  { appId: 'com.example.demo', name: '示例 · 清单', shippedIn: '≤1.0.0 的 rawfile/apps/' },
+  // 1.0.5：samples/ 整个目录退出随包，三个示例一次清完。
+  // appId 由各自的来源名 djb2 派生，来源见类注释；名字那一列**必须**和
+  // 当年写进 manifest 的字面量一致（护栏），所以「奁 · 三种格式」中间是
+  // 间隔号而不是冒号。
+  { appId: 'capsule.app-60dc56f7', name: 'Todo List', shippedIn: '1.0.2–1.0.4 的 samples/demo-todo.capsule' },
+  { appId: 'bento.app-411ab964', name: '奁 · 三种格式', shippedIn: '≤1.0.4 的 samples/demo-bento.bento.html' },
+  { appId: 'html.app-14768324', name: '随手记 · .html 示例', shippedIn: '≤1.0.4 的 samples/demo-html.html' }
 ];
 
 /**

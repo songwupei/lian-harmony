@@ -10,6 +10,11 @@
 #   tools/build-and-sign.sh --release  出**发布版**（release 编译 + release 签名）
 #   tools/build-and-sign.sh --unsigned 只编译，不签名
 #
+# **`--release` 是提审入口，两道闸门在这里**：源码里 Cap.ets 的 ONLINE 必须
+# 是 false（市场分支），产物里不能有 INTERNET 权限、不能有 rawfile/samples/。
+# 自用版分支上跑 `--release` 会被拒绝 —— 原因见 replay/1.0.4.md，那是一条
+# 已经付过一次代价的规矩。
+#
 # 两种签名的区别：
 #
 #             profile         证书            能否 hdc install
@@ -40,6 +45,24 @@ case "${1:-}" in
   "")         ;;
   *) echo "未知参数：$1"; echo "用法见文件头的注释"; exit 1 ;;
 esac
+
+# ── 分支闸门：提审包只能从 harmony-market 分支出 ──────────────────────────
+#
+# 市场版（提审包）是**纯本地单机**：没有「网盘同步」入口、没有「更新运行时」、
+# 不声明 INTERNET 权限，数据搬迁走「数据备份 → 导出 / 导入」。这条差异是
+# services/Cap.ets 里的一个常量（ONLINE），市场分支上是 false。
+#
+# 在自用版分支（ONLINE=true）上出提审包，等于把一个带网盘入口的包送去审核 ——
+# 审核员断网点「测试连接」用不了，1.0.4 已经因此被打回过一次
+# （见 replay/1.0.4.md）。所以这里**硬拦**，不靠人记得切分支。
+CAP_FILE="entry/src/main/ets/services/Cap.ets"
+if [ "$MODE" = "release" ]; then
+  if grep -qE "ONLINE\s*:\s*boolean\s*=\s*true" "$CAP_FILE"; then
+    echo "✗ 当前分支是自用版（$CAP_FILE 里 ONLINE = true）：提审包会带上「网盘同步」。" >&2
+    echo "  提审包请在 harmony-market 分支构建（那边的 Cap.ets 是 false）。" >&2
+    exit 1
+  fi
+fi
 
 # 按模式选签名材料。
 #
@@ -207,6 +230,38 @@ fi
 rm -rf "$VERIFY_TMP"
 
 ls -lh "$OUT_SIGNED"
+
+# ── 提审包自查：市场版的两条硬要求，在**产物**上再验一次 ──────────────────
+#
+# 上面那道闸门查的是源码（ONLINE=false、模块里没有 INTERNET）。这里查的是
+# 真的打出来的那个 hap —— 源码全对、产物不对是可能的：`module.json5` 改了
+# 但没提交、或者构建缓存拿的是旧模块描述。**这两个错误都不会让任何一步失败**，
+# 只有把包拆开看才发现，而那时候包已经在审核手里了。
+#
+#   1. 模块里不能有 ohos.permission.INTERNET —— 市场版是纯本地单机
+#   2. 包里不能有 rawfile/samples/ —— 随包示例 1.0.5 起整体退出
+#      （两个原因：审核把内置示例当"测试数据"打过两轮；市场版是容器，
+#       开箱体验靠用户自己导入，不靠预置）
+if [ "$MODE" = "release" ]; then
+  echo "==> 自查：提审包是纯本地单机"
+  FAIL=0
+  if unzip -p "$OUT_SIGNED" module.json 2>/dev/null | grep -q "ohos.permission.INTERNET"; then
+    echo "!! 模块里声明了 INTERNET 权限 —— 市场版必须是纯本地，去掉它再出包。" >&2
+    FAIL=1
+  else
+    echo "   ✓ module.json 没有 INTERNET 权限"
+  fi
+  if unzip -l "$OUT_SIGNED" 2>/dev/null | grep -q "resources/rawfile/samples/"; then
+    echo "!! 包里还有 rawfile/samples/ —— 1.0.5 起随包示例整体退出，别让它回来。" >&2
+    unzip -l "$OUT_SIGNED" | grep "resources/rawfile/samples/" | head -5 >&2
+    FAIL=1
+  else
+    echo "   ✓ 没有 rawfile/samples/"
+  fi
+  if [ "$FAIL" = "1" ]; then
+    exit 1
+  fi
+fi
 
 # ---- App Pack（.app）----
 #

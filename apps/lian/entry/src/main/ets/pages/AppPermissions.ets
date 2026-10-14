@@ -3,6 +3,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Lacquer } from '../components/Tokens';
 import { LianHost } from '../services/LianHost';
+import { ONLINE } from '../services/Cap';
 import { GrantRow, KNOWN_PERMISSIONS, PermissionInfo, isAvailable } from '../services/Permissions';
 
 const TAG: string = 'AppPermissions';
@@ -224,8 +225,13 @@ struct AppPermissions {
 
       Scroll() {
         Column() {
-          Text('权限由容器执行，不是靠应用自觉。关掉网络之后，' +
-            '应用连一个请求都发不出去。')
+          /* 市场版（ONLINE=false）没有网络能力，那句"关掉网络"不成立 ——
+             这一页要说的变成"这个容器不提供它"，见 Permissions 里的注释 */
+          Text(ONLINE
+            ? ('权限由容器执行，不是靠应用自觉。关掉网络之后，' +
+              '应用连一个请求都发不出去。')
+            : ('权限由容器执行。这个版本是纯本地单机：容器不带网络能力，' +
+              '应用也发不出请求。'))
             .fontSize(13)
             .fontColor(Lacquer.INK_MUTED)
             .width('100%')
