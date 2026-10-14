@@ -173,12 +173,22 @@ capsule 的 `app_meta.app_name`、bento 文档 `#bento-doc` 的 `title`、html �
         devecocli 也没有网络开关），所以"断网逐页翻"这次只做到了
         "从界面和权限清单上确认没有任何联网入口 + 包不声明 INTERNET"。
         真机上补一次飞行模式。
-  - [ ] 截图重拍：**01 首页**（示例没了）、**03 长按菜单**（"更新运行时"
-        那项没了）、**07 网盘同步**（该页市场版是「数据备份」，整张换掉）；
-        大屏槽三张里的首页那张同样受影响。`store-check.sh lian` 过了再提审。
-        **卡在哪**：模拟器窗口不显示时 guest 不出帧，`snapshot_display`
-        抓回来是一整块纯色（`magick identify` colors=1）—— 抓之前要先把
-        模拟器窗口切到前台（它现在被压在 9 号工作区的其它窗口下面）。
+  - [x] **手机槽截图重拍（模拟器 `lian_test`，2026-10-14）**：
+        **01 首页**（示例没了，现在是导入的两个应用 + 「2 件」）、
+        **03 长按菜单**（取消 / 导出 / 权限 / 移除，没有「更新运行时」）、
+        **04 设置**、**05 设置-隐私**、**06 权限**（network 与 ai 都是
+        「容器提供不了」）、**07 数据备份**（原「网盘同步」那张 —— 整页
+        市场版已经不存在，旧图挪到 `store/evidence/1.0.4-网盘同步页-1.0.5起
+        市场版已移除.jpeg`）。六张都 1080×1920、深色、与现有那批同版式；
+        `store-check.sh lian` 过（8 张 + 大屏 3 张）。
+        04/05/06 也重拍是因为那一版文案全改了（数据备份那一节、
+        隐私那节、权限页开头），留着就是图文不符。
+  - [ ] **大屏槽还有两张过时**：`20-平板横屏-首页多列.jpeg`（还显示三个
+        随包示例，现在新装是空的）、`22-平板横屏-设置限宽居中.jpeg`
+        （设置页里那节现在是「数据备份」）。要在 `zimiao_pad` 上重拍：
+        冷启动 → 装 1.0.5 → 推送备份文件到 Download → 导入（首页才有卡片
+        可看多列）→ 拍。拍法同下面「模拟器操作备忘」。
+        `21-平板横屏-应用吃满画布.jpeg` 不受影响。
   - [x] `node tools/verify-sql-design.mjs` 35 项 + `verify-sync-merge.mjs`
         65 项全绿（不依赖设备）
   - [ ] **隐私政策要重新发布**：`store/privacy.md` 已改成市场版口径
@@ -213,17 +223,45 @@ capsule 的 `app_meta.app_name`、bento 文档 `#bento-doc` 的 `title`、html �
 里补一次 `refresh()`（`scan()` 只列目录，很便宜；和分享面板那条
 `onReloadApps` 同一个做法）。
 
-### 模拟器操作备忘（这次踩到的）
+### 模拟器操作备忘（这次踩到的，下次直接照做）
+
+**抓图**（这一段最费时间，全是踩出来的）：
+
+- `hdc shell snapshot_display` 在模拟器上抓回来**是一整块纯色**（黑或灰），
+  别用它。改用模拟器自带的：`Emulator -instance lian_test -screenshot
+  -screenshotPath /tmp/lian-shots`（`~/harmony/command-line-tools-26.0.0/
+  emulator/Emulator`）—— 存成 `Screenshot_<时间戳>.png`，1320×2232。
+  **同一帧要连拍两次**：第一次常常返回上一帧（像是要先触发一次重绘）。
+- **热启动快照会把渲染带坏**：症状是"文字全部渲染成实心黑块、还带红色
+  细线"，`-bootmode snapshot` 起来的那些次全是这样。修法 = 冷启动：
+  停掉模拟器 → 把 `~/.Huawei/Emulator/deployed/lian_test/ram.bin`（4G）
+  挪开 → 再 `-start`（**userdata.img.qcow2 保留，装的应用和数据都在**）。
+  冷启动约 100 秒。
+- 模拟器窗口被别的窗口压住时 guest 不出帧（抓回来纯色）—— 先把它切到
+  前台。这台机器是 Hyprland + Lua 配置，切工作区要写
+  `hyprctl dispatch "hl.dsp.focus({ workspace = 3 })"`（`hl.dsp.workspace`
+  是表、不能直接调用；`hyprctl dispatch workspace 3` 会静默失败）。
+- **别用 `hl.dsp.window.float()/resize()` 瞎试** —— 无参调用作用于"当前
+  焦点窗口"，会把别的窗口改掉（这次把模拟器窗口从 581 宽改成 281）。
+- 屏幕 30 秒无输入进 DIM，抓到的图偏暗；抓之前发一次
+  `uinput -T -c 660 1900` 唤醒。
+- 后期（与现有那批同版式）：`magick raw.png -resize 1080x -background black
+  -gravity center -extent 1080x1920 -quality 90 out.jpeg`。
+  大屏槽是 `-resize 1920x` 之后 `-extent 1920x1280`（3:2）。
+
+**操界面**：
 
 - 抓界面别只靠截图：**`devecocli ui layout` 能直接把屏幕上的文字和
-  坐标dump出来**（`--all-windows` 连弹窗一起，`--mode full` 才不会漏掉
+  坐标 dump 出来**（`--all-windows` 连弹窗一起，`--mode full` 才不会漏掉
   纯图标按钮 —— 保存对话框那个"确认"就是被 simplified 模式藏掉的）。
+  点击/长按/滑动分别是 `devecocli ui click|longclick|swipe`。
 - 传送测试文件：`hdc file send` **写不进**应用沙箱，但能写进
   `/storage/media/100/local/files/Docs/Download/` —— 系统文件选择器看得到，
   「打开文件」/「从文件导入」就能选它。
 - 沙箱只读可看：`/data/app/el2/100/base/<bundle>/haps/entry/files/`（apps、
   assets）与 `/data/app/el2/100/database/<bundle>/entry/rdb/lian.db`。
-- 屏幕 30 秒无输入进 DIM，抓到的图会更暗；发 uinput 点击可以唤醒。
+- 文件选择器里进 Download：`Browse` → `My phone` → `Download` → 点文件
+  （`.capsule`/`.json` 都在筛选器里；点一下就直接选完返回）。
 
 ### 还没定的
 
