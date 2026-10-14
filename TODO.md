@@ -158,6 +158,11 @@ capsule 的 `app_meta.app_name`、bento 文档 `#bento-doc` 的 `title`、html �
   - [ ] 截图重拍：**01 首页**（示例没了）、**03 长按菜单**（"更新运行时"
         那项没了）、**07 网盘同步**（该页市场版是「数据备份」，整张换掉）；
         大屏槽三张里的首页那张同样受影响。`store-check.sh lian` 过了再提审
+  - [ ] **隐私政策要重新发布**：`store/privacy.md` 已改成市场版口径
+        （不联网、零权限），但线上还是旧页 —— `bin/build-pages.sh lian`
+        推一次 pages 分支，否则应用里那个链接指向的正文和实现不符
+  - [ ] 出包归档：`bin/release.sh lian market`（store-check 的最后一处硬伤
+        就是"没有 releases/1.0.5/ 目录"，它等这一步）
 
 ### 还没定的
 
