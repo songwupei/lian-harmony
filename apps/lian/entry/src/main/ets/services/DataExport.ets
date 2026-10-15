@@ -468,9 +468,21 @@ export class DataExport {
         apps: 0, rows: 0, assets: 0 } as ImportOutcome;
     }
 
+    // R10：payload 顶层的未知键**这里就收下** —— 它跟"文件里有没有应用条目"
+    // 无关。放进下面的落地循环里收，`apps: []` 的空备份就会在循环之前返回、
+    // 把它们漏掉（实测踩过：futureThing / note 收了没存）。
+    const kept: KeptFields = await this.loadKeep();
+    let keptDirty: boolean = false;
+    if (payloadMap !== null) {
+      keptDirty = this.harvestPayload(payloadMap, kept);
+    }
+
     if (list.length === 0) {
       // 合法但空 —— **报成功**。本机没有应用时导出空备份是完全合法的，
       // 把它当错误拒绝等于自己造了一个假故障。
+      if (keptDirty) {
+        await this.saveKeep(kept);
+      }
       hilog.info(DOMAIN, TAG, '这份备份里没有应用');
       return { ok: true, msg: '这份备份里没有应用', apps: 0, rows: 0, assets: 0 } as ImportOutcome;
     }
@@ -490,8 +502,6 @@ export class DataExport {
     }
 
     // ── 落地 ──
-    const kept: KeptFields = await this.loadKeep();
-    let keptDirty: boolean = false;
     let apps: number = 0;
     let rows: number = 0;
     let assets: number = 0;
@@ -501,8 +511,8 @@ export class DataExport {
       const r: AppOutcome = await this.importOne(entry, parsedList[i]);
       // R10：不管这一条导没导成，它带的未知字段都先收下 —— 收下不等于导入，
       // 下次导出会原样带回去
-      if (payloadMap !== null && i < looseList.length) {
-        if (this.harvest(payloadMap, looseList[i], parsedList[i].appId, kept)) {
+      if (i < looseList.length) {
+        if (this.harvestEntry(looseList[i], parsedList[i].appId, kept)) {
           keptDirty = true;
         }
       }
@@ -666,18 +676,11 @@ export class DataExport {
   /* ================= R10：未知字段透传 ================= */
 
   /**
-   * 把这一条里我们不认识的字段收进 `kept`（浅合并）。
-   *
-   * 收两个层次：payload 顶层的未知键、以及这个条目里的未知键（按 appId 存）。
-   * 条目级也要收的理由：奁的 payload 是"装多条记录的容器"，将来加字段
-   * （tags、origin……）更可能加在条目上 —— 只做顶层的话，条目级照样丢。
-   *
+   * 收 payload **顶层**的未知键（`apps` 是权威键，不收）。
    * 返回是否真的收进了东西（没有就不必落盘）。
    */
-  private harvest(payloadMap: Record<string, Object>, entryMap: Record<string, Object>,
-    appId: string, kept: KeptFields): boolean {
+  private harvestPayload(payloadMap: Record<string, Object>, kept: KeptFields): boolean {
     let dirty: boolean = false;
-
     const pk: string[] = Object.keys(payloadMap);
     for (let i = 0; i < pk.length; i++) {
       const k: string = pk[i];
@@ -687,39 +690,49 @@ export class DataExport {
       kept.payload[k] = payloadMap[k];
       dirty = true;
     }
+    return dirty;
+  }
 
-    if (appId.length > 0) {
-      const unknown: Record<string, Object> = {};
-      let any: boolean = false;
-      const ek: string[] = Object.keys(entryMap);
-      for (let i = 0; i < ek.length; i++) {
-        const k: string = ek[i];
-        if (KNOWN_APP_KEYS.indexOf(k) >= 0) {
-          continue;
-        }
-        unknown[k] = entryMap[k];
-        any = true;
+  /**
+   * 收**某一条**里的未知键（按 appId 存，浅合并：留过的旧键保留、同名新值覆盖）。
+   *
+   * 条目级也要收的理由：奁的 payload 是"装多条记录的容器"，将来加字段
+   * （tags、origin……）更可能加在条目上 —— 只做顶层的话，条目级照样丢。
+   */
+  private harvestEntry(entryMap: Record<string, Object>, appId: string,
+    kept: KeptFields): boolean {
+    if (appId.length === 0) {
+      return false;
+    }
+    const unknown: Record<string, Object> = {};
+    let any: boolean = false;
+    const ek: string[] = Object.keys(entryMap);
+    for (let i = 0; i < ek.length; i++) {
+      const k: string = ek[i];
+      if (KNOWN_APP_KEYS.indexOf(k) >= 0) {
+        continue;
       }
-      if (any) {
-        // 浅合并：这一条留过的旧键保留，同名的新值覆盖
-        const merged: Record<string, Object> = {};
-        const old: Object | undefined = kept.apps[appId];
-        if (isPlainObject(old)) {
-          const om: Record<string, Object> = old as Record<string, Object>;
-          const ok: string[] = Object.keys(om);
-          for (let i = 0; i < ok.length; i++) {
-            merged[ok[i]] = om[ok[i]];
-          }
-        }
-        const nk: string[] = Object.keys(unknown);
-        for (let i = 0; i < nk.length; i++) {
-          merged[nk[i]] = unknown[nk[i]];
-        }
-        kept.apps[appId] = merged;
-        dirty = true;
+      unknown[k] = entryMap[k];
+      any = true;
+    }
+    if (!any) {
+      return false;
+    }
+    const merged: Record<string, Object> = {};
+    const old: Object | undefined = kept.apps[appId];
+    if (isPlainObject(old)) {
+      const om: Record<string, Object> = old as Record<string, Object>;
+      const ok: string[] = Object.keys(om);
+      for (let i = 0; i < ok.length; i++) {
+        merged[ok[i]] = om[ok[i]];
       }
     }
-    return dirty;
+    const nk: string[] = Object.keys(unknown);
+    for (let i = 0; i < nk.length; i++) {
+      merged[nk[i]] = unknown[nk[i]];
+    }
+    kept.apps[appId] = merged;
+    return true;
   }
 
   /** 读留存。读不出来就当空的 —— 它只是"顺带保留"，不该挡住导入/导出 */
