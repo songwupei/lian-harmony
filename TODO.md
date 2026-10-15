@@ -1,7 +1,7 @@
 # TODO
 
-**更新时间**：2026-10-14
-**状态**：**1.0.5 —— 回应「单机APP」审核反馈：拆成 harmony / harmony-market 两条分支，市场版变成纯本地单机（无网盘、无 INTERNET、无随包示例），数据搬家用新增的导出/导入。模拟器实测（含真飞行模式断网走一遍导出导入）、截图、归档、隐私页发布都已完成，`store-check` 没有硬伤，只剩 AGC 提审。** 见下面第〇节。
+**更新时间**：2026-10-15
+**状态**：**1.0.5 —— 回应「单机APP」审核反馈：拆成 harmony / harmony-market 两条分支，市场版变成纯本地单机（无网盘、无 INTERNET、无随包示例），数据搬家用新增的导出/导入。模拟器实测（含真飞行模式断网走一遍导出导入）、截图、归档、隐私页发布都已完成；另外把备份格式按跨应用标准 STD-001 贯标到底（R8 分档、R10 透传、样例 12 份逐档实测），**包已按终版代码重出重归档**。`store-check` 没有硬伤，只剩 AGC 提审。** 见下面第〇节。
 
 恢复步骤见 `HANDOFF.md` 第一节。
 
@@ -206,21 +206,60 @@ capsule 的 `app_meta.app_name`、bento 文档 `#bento-doc` 的 `title`、html �
   - [x] **隐私政策已重新发布**：`bin/build-pages.sh lian` → pages 分支
         `7a7e5b5..8443452` 已推（Codeberg Pages 前面有 CDN，3–5 分钟生效）。
         线上现在就是市场版口径。
-  - [x] **出包归档（2026-10-14 21:00）**：先在当前提交重出一次
-        （`build-and-sign.sh --release`，三道闸门都过），再
-        `bin/release.sh lian market --no-build` 归档 ——
-        `releases/1.0.5/奁-1.0.5.app`（289315 字节，sha256 `af79b6850a21…`）、
-        `奁-1.0.5.hap`（644987 字节，`ba28395e4252…`）、`BUILD.json`
-        （commit `54c216b`、`gitDirty: false`）。
-        **包内构建戳 = `2026-10-14 20:58 · 54c216b`，与 BUILD.json 一致**；
-        04 / 07 / 22 三张截图里能看到的就是这个戳（重出后换装重拍的）。
-        `store-check.sh lian` → **没有硬伤**。
+  - [x] **出包归档（2026-10-14 21:00；2026-10-15 12:02 按终版重出）**：
+        初版在 `54c216b` 上出过一包（hap 644987 字节 / app 289315 字节），
+        但那天下午又并进了 STD-001 贯标那批改动，**归档跟着重出了一次** ——
+        `releases/1.0.5/奁-1.0.5.app`（293112 字节，sha256 `891b875f2b38…`）、
+        `奁-1.0.5.hap`（654285 字节，`af7213be06e1…`）、`BUILD.json`
+        （commit `d790859`、`gitDirty: false`；note 里写明初版已被本次取代）。
+        命令就是 `bin/release.sh lian market --force`（在 `harmony-market` 上跑，
+        构建脚本自己验 `ONLINE = false`、无 INTERNET、无 `rawfile/samples/`）。
+        **包内构建戳 = `2026-10-15 12:01 · d790859`，与 BUILD.json 一致**；
+        04 / 07 / 22 三张截图里能看到的就是这个戳（换装重拍的，见下）。
+        `store-check.sh lian` → **没有硬伤**（整包按新尺寸 293112 字节认）。
   - [ ] **提审（等做）**：AGC 上传 `releases/1.0.5/奁-1.0.5.app`
         （versionCode 1000005 > 1000004 ✓），审核备注用 `store/listing.md`
         §八 那段（本版不需要测试账号）；提审后按老规矩补 tag `v1.0.5`
-        指向 `54c216b`（**不是**文档那几次提交）。
+        指向 `d790859`（**不是**文档或标准那几次提交）。
   - [ ] 真机补一次**飞行模式**实测（可选 —— 模拟器上已经用系统飞行模式走通了
         导出/导入那条链，见上面那条）。
+
+### 备份格式贯标 STD-001（2026-10-15）
+
+起因：导出/导入这套东西要跨应用通用（奁 + 咿呀毅芽 + 将来的字苗），标准正本落在
+`~/harmony/standards/`（STD-000 应用身份 / STD-001 备份文件格式，wire 1），
+各仓库只放 `docs/standards/`（副本 + 贯标声明）。**奁的贯标声明
+`docs/standards/implementation.md` 是这一节的正文**，这里只记结论和坑。
+
+- [x] **R8 2c 拆三档**（原来是"一句 `undefined` 检查兜所有"）：
+      缺 `apps` 键 / `apps` 不是数组 / 数组里有非对象 → 「备份文件不完整或已损坏（…）」；
+      `apps: []` → **报成功**「这份备份里没有应用」（合法空备份，不是损坏）；
+      单条 `snapshot` 解不开 → **只废这一条**，其余照导，结束语点名
+      「N 个应用没导成：<appId>：<原因>」。
+      ⚠️ 收紧前最坏的一种是 `apps: 42` → `for (i < undefined)` 一圈不跑 →
+      **静默报成功**「没有新数据（这份备份本机都已经有了）」，用户以为导进去了。
+- [x] **R10 未知字段两级透传**：payload 顶层（`harvestPayload`）+ 条目级
+      （`harvestEntry`），存独立的 `lian-import-keep` preferences（key `keep`），
+      导出时先铺存量未知键。**收割时机踩过一次真 bug**：早退分支（`apps: []`）
+      在收割之前 return，`futureThing`/`note` 会被吃掉 —— 修完的顺序是
+      **校验完就收 payload、循环里收条目**。往返实测：导入带未知键的样例 → 再导出，
+      `payload` 键 = `['apps','futureThing','note']`、条目带 `futureEntry`。
+- [x] **R1 文件名**：`fileName()` 走 `new Date()` 的本机年月日，**不从 `exportedAt`
+      反推**（东八区凌晨 0–8 点导出时两者差一天）。现场真件 `奁-备份-2026-10-15.json`
+      与信封里的 `2026-10-15T03:42:56.648Z`（本机 11:42）各按各的来。
+- [x] **「不半量导入」按「应该」项登记偏离**：标准原话是 SHOULD，奁选整份不预检、
+      坏条目逐条失败。理由写在偏差表：预检中止会让一条坏数据废掉整份备份。
+- [x] **样例扩到 12 份**（`docs/standards/samples/`）：新增 `empty-apps` /
+      `mixed-one-broken` / `r10-unknown` / `r10-entry` + **裁剪版真件 `real-export.json`**
+      （信封与 payload 键序逐字保留，1.9MB 附件 base64 与 752KB bundle 正文换占位；
+      原件 sha256 前 16 位 `52ddd6d2f2b69b6c`）。R6 三方核对在原件上验过：
+      两个附件的 base64 长度 × 3/4 都等于 `bytes`。
+      12 档在平板模拟器上逐档导入，原话记在 `samples/README.md` 的「实测」列。
+- [x] 标准看板：奁 STD-001 **部分符合 → 符合**；
+      `tools/sync-standards.sh --check` 三个仓库副本零漂移。
+
+**还没做的**：`real-export-2.json`（同一天再导一次，验 `(1)` 序号）；
+可跑的验证脚本（现在还是人工逐档导入）。
 
 ### 模拟器实测挖出来的两个 bug（都已修，2026-10-14）
 
@@ -259,9 +298,15 @@ capsule 的 `app_meta.app_name`、bento 文档 `#bento-doc` 的 `title`、html �
   **同一帧要连拍两次**：第一次常常返回上一帧（像是要先触发一次重绘）。
 - **热启动快照会把渲染带坏**：症状是"文字全部渲染成实心黑块、还带红色
   细线"，`-bootmode snapshot` 起来的那些次全是这样。修法 = 冷启动：
-  停掉模拟器 → 把 `~/.Huawei/Emulator/deployed/lian_test/ram.bin`（4G）
-  挪开 → 再 `-start`（**userdata.img.qcow2 保留，装的应用和数据都在**）。
-  冷启动约 100 秒。
+  停掉模拟器 → 把 `~/.Huawei/Emulator/deployed/lian_test/ram.bin` 挪开
+  → 再 `-start`（**userdata.img.qcow2 保留，装的应用和数据都在**）。
+  冷启动约 100 秒。ram.bin 大小不定（2026-10-15 那次 192KB，热启动那次 4GB）。
+- **停模拟器用 `Emulator -stop <名字>`**，别 `pkill` —— 干净停机才收得回
+  qcow2 覆盖层。**两个实例同时开着会互相挤**：2026-10-15 平板（zimiao_pad）
+  占着 hdc 时，手机（lian_test）跑了整整一小时都没挂上端口，界面停在启动器 ——
+  `-stop` 平板 + 冷启动手机，50 秒就 `127.0.0.1:5555` 了。
+- 认实例：`Emulator -list -details`（JSON）里有 `isRunning` / `isHotBoot` /
+  分辨率，比猜端口可靠（`hw.hdc.port` 是 `notset`，端口由先来后到决定）。
 - 模拟器窗口被别的窗口压住时 guest 不出帧（抓回来纯色）—— 先把它切到
   前台。这台机器是 Hyprland + Lua 配置，切工作区要写
   `hyprctl dispatch "hl.dsp.focus({ workspace = 3 })"`（`hl.dsp.workspace`
@@ -273,6 +318,13 @@ capsule 的 `app_meta.app_name`、bento 文档 `#bento-doc` 的 `title`、html �
 - 后期（与现有那批同版式）：`magick raw.png -resize 1080x -background black
   -gravity center -extent 1080x1920 -quality 90 out.jpeg`。
   大屏槽是 `-resize 1920x` 之后 `-extent 1920x1280`（3:2）。
+  这条不是猜的：拿新图和 store 里现成的那张比过
+  （`magick compare -metric RMSE`，0.4% —— 就是 JPEG 重编的噪声）。
+- **截图里的构建戳**：设置页「关于」的「构建」行、数据备份页标题下那行
+  都印着 `<时间> · <commit>`，**重出包就得重拍**（04 / 07 / 22 三张）。
+  比时间的办法是先 `devecocli ui layout` 读出来，比如今天读到的
+  `2026-10-15 12:01 · d790859`，与 `releases/1.0.5/BUILD.json` 的
+  `gitCommit` 对着核。
 
 **操界面**：
 
