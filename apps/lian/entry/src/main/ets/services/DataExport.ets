@@ -338,8 +338,11 @@ export class DataExport {
   }
 
   /**
-   * 导入一份备份。**先整体读进来、逐条预校验，再动本机数据**（R8「不半量导入」
-   * 的应该项：前半段失败时一条都不落库）。
+   * 导入一份备份。**先整体读进来、逐条预解析，再动本机数据**。
+   *
+   * 一条快照解不开时**只废这一条**、其余照导 —— 数据救援优先于"全有全无"。
+   * 这偏离了 R8 那条「应该」（不半量导入），按标准 §4 登记在贯标声明的偏差里：
+   * 兜底是结束语里点名报出是哪条没导成，不是悄没声地留半份。
    *
    * 判断顺序照标准 R8，**每档不许串档**（提示语可以自己措辞，但别把"文件坏了"
    * 说成"版本不对"）：
@@ -487,18 +490,18 @@ export class DataExport {
       return { ok: true, msg: '这份备份里没有应用', apps: 0, rows: 0, assets: 0 } as ImportOutcome;
     }
 
-    // ── 预校验（R8「不半量导入」）：所有条目的快照先全解一遍，谁坏报谁 ──
-    const parsedList: AppSnapshot[] = [];
+    // ── 预解析：所有条目的快照先解一遍 ──
+    //
+    // **解不开的那条单独失败、不中止整份导入** —— 一份文件里一条记录坏了，
+    // 另外几条能救的照样救（这是数据救援，不是事务）。代价是导入可能"半量"，
+    // 这正是标准 R8 那个「应该」项要登记偏差的地方：我们没有停在半路不发一声，
+    // 失败的那条会带着 appId 报出来（见结尾的汇总文案）。
+    const parsedList: (AppSnapshot | null)[] = [];
+    const parseErrors: string[] = [];
     for (let i = 0; i < list.length; i++) {
       const outcome = parseSnapshot(list[i].snapshot);
-      if (outcome.snapshot === null) {
-        return {
-          ok: false,
-          msg: `备份文件里有一条记录解不开：${outcome.error}`,
-          apps: 0, rows: 0, assets: 0
-        } as ImportOutcome;
-      }
       parsedList.push(outcome.snapshot);
+      parseErrors.push(outcome.snapshot === null ? outcome.error : '');
     }
 
     // ── 落地 ──
@@ -508,11 +511,21 @@ export class DataExport {
     const failed: string[] = [];
     for (let i = 0; i < list.length; i++) {
       const entry: BackupApp = list[i];
-      const r: AppOutcome = await this.importOne(entry, parsedList[i]);
+      const parsed: AppSnapshot | null = parsedList[i];
+      let r: AppOutcome;
+      if (parsed === null) {
+        // 这条解不开 —— 点名报出来，能救的其余条目继续
+        r = { ok: false, rows: 0, assets: 0, code: false,
+          note: `${entry.appId.length > 0 ? entry.appId : '（没有 id 的那条）'}：${parseErrors[i]}`
+        } as AppOutcome;
+      } else {
+        r = await this.importOne(entry, parsed);
+      }
       // R10：不管这一条导没导成，它带的未知字段都先收下 —— 收下不等于导入，
       // 下次导出会原样带回去
       if (i < looseList.length) {
-        if (this.harvestEntry(looseList[i], parsedList[i].appId, kept)) {
+        const harvestId: string = parsed !== null ? parsed.appId : entry.appId;
+        if (this.harvestEntry(looseList[i], harvestId, kept)) {
           keptDirty = true;
         }
       }
