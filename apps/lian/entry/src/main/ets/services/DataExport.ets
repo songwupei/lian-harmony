@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { deviceInfo } from '@kit.BasicServicesKit';
+import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppManifest, AppRegistry } from './AppRegistry';
 import { LocalStore } from './sync/LocalStore';
@@ -14,25 +15,39 @@ import { FileExporter, SaveOutcome } from './FileExporter';
 const TAG: string = 'DataExport';
 const DOMAIN: number = 0x0000;
 
-/* ================= 信封（跨应用标准 v1） =================
+/* ================= 信封（跨应用标准 STD-001） =================
  *
- * 这一段里的常量和字段名**所有应用逐字相同** —— 正本在
- * `~/harmony/standerds/BACKUP-FORMAT.md`（仓库副本 `docs/BACKUP-FORMAT.md`）。
- * 换字段名之前先读那份文档的第六节（识别与报错的口径也在那里）。
+ * 这一段里的常量和字段名**所有应用逐字相同** —— 标准正本在
+ * `~/harmony/standards/STD-001-backup-format.md`（本仓库副本
+ * `docs/standards/`，脚本生成、别手改）。改字段名之前先读那份标准的
+ * R3（信封）、R8（读的一侧，各档提示语不许串档）、R10（透传）。
  */
 const MAGIC: string = 'songwupei-backup';
 const ENVELOPE: number = 1;
 const APP_ID: string = 'lian';
 const APP_NAME: string = '奁';
-/** payload 的格式 id。**应用自己的事** —— 改数据模型时跟 payloadVersion 一起动 */
+/** payload 的格式 id。R4：全小写 ASCII、机器会拿它比较，改显示名不许动它 */
 const PAYLOAD_KIND: string = 'lian.snapshot';
 const PAYLOAD_VERSION: number = 1;
 
 /**
  * 旧信封的标记（≤1.0.4 的 `kind`）。**只读不写** —— 用户网盘里已经躺着
- * 这种文件了，识别要永远留着；新导出的文件一律走上面那个信封。
+ * 这种文件了，识别要永远留着（R9）；新导出的文件一律走上面那个信封。
  */
 const LEGACY_KIND: string = 'lian-backup';
+
+/**
+ * 导入时留下的**未知字段**（R10 透传）存这儿。
+ *
+ * 另开一个 store，不塞进 `lian-settings`、也不塞进 SyncState ——
+ * `SyncState` 的注释里那条规矩：生命周期不同的状态别混一个 store。
+ * 它是"导入残留"，跟主题、网盘凭据都不同命（要清就整个删掉）。
+ */
+const KEEP_STORE: string = 'lian-import-keep';
+const KEEP_KEY: string = 'keep';
+
+/** 条目里我们认识的键。其余的一律当"别人的字段"留起来（R10） */
+const KNOWN_APP_KEYS: string[] = ['appId', 'manifest', 'html', 'snapshot', 'assets'];
 
 export interface ExportOutcome {
   ok: boolean;
@@ -56,7 +71,7 @@ export interface ImportOutcome {
  * 一个附件。
  *
  * `data` 是**标准 base64、不带换行**；`mime` / `bytes`（原始字节数）是给导入端
- * 三方核对的（base64 长度 × 3/4 应当等于 bytes，见标准 §5）。
+ * 三方核对的（base64 长度 × 3/4 应当等于 bytes，见标准 R6）。
  */
 interface BackupAsset {
   id: string;
@@ -88,11 +103,7 @@ interface BackupApp {
   assets: BackupAsset[];
 }
 
-interface BackupPayload {
-  apps: BackupApp[];
-}
-
-/** 新信封（标准 §4）。字段含义见那份文档的表格，这里不重复 */
+/** 新信封（标准 R3）。字段含义见那份标准的表格，这里不重复 */
 interface Envelope {
   magic: string;
   envelope: number;
@@ -103,28 +114,17 @@ interface Envelope {
   device: string;
   payloadKind: string;
   payloadVersion: number;
-  payload: BackupPayload;
-}
-
-/* ── 旧信封（≤1.0.4）：assets 只有 id/data，没有 appId/mime/bytes ── */
-interface LegacyAsset {
-  id: string;
-  data: string;
-}
-
-interface LegacyApp {
-  snapshot: string;
-  manifest: string;
-  html: string;
-  assets: LegacyAsset[];
+  /** **Object 不解释它**（R10 要求原样透传未知字段）—— 组装时按 map 走 */
+  payload: Object;
 }
 
 /**
  * 读进来的那份文件。**新老两个形状都挂在这一个 interface 上**：
  * 先 parse 一次，再看 `magic` 决定按哪边解释。
  *
- * 为什么不定义两个 interface 再互相换型：ArkTS 里 `as unknown as` 那种写法
- * 编译器不喜欢（`arkts-no-as-unknown`），而 parse 两遍纯属浪费。
+ * `payload` / `apps` 故意是 `Object` 而不是具体形状 —— 读的一侧要**先做形状
+ * 校验**（R8 2c：缺键、不是数组、元素不是对象都算文件坏了），拿具体类型接
+ * 就等于把校验交给编译器、运行时是不知道的。
  */
 interface BackupFile {
   // 新信封
@@ -132,15 +132,24 @@ interface BackupFile {
   envelope?: number;
   app?: string;
   appName?: string;
-  appVersion?: string;
-  exportedAt?: string;
-  device?: string;
   payloadKind?: string;
   payloadVersion?: number;
-  payload?: BackupPayload;
+  payload?: Object;
   // 旧信封
   kind?: string;
-  apps?: LegacyApp[];
+  apps?: Object;
+}
+
+/**
+ * 导入时从别的版本/别的应用那里捡到的未知字段（R10）。
+ *
+ * 结构：`{ payload: {…顶层未知键}, apps: { "<appId>": {…条目级未知键} } }`。
+ * **浅合并**：新值覆盖同名键、其余保留 —— 不同备份文件可能各带一部分，
+ * 整体替换会把上一次留的丢掉。
+ */
+interface KeptFields {
+  payload: Record<string, Object>;
+  apps: Record<string, Object>;
 }
 
 /** 导入一个应用的结果（内部用） */
@@ -166,12 +175,12 @@ interface AppOutcome {
  * **备份**（手动、一次性、全量）。两件事不互相替代：网盘账号被回收、
  * 或者只想在换机前留一份离线底，靠的都是这个文件。
  *
- * ## 文件格式按**跨应用标准 v1** 出（2026-10-15 起）
+ * ## 文件格式按跨应用标准 STD-001（2026-10-15 起）
  *
  * 一个应用、一个文件、纯 JSON；信封字段所有应用逐字相同，`payload` 里是
- * 奁自己的东西。**旧文件永远读得进来**（`kind === "lian-backup"`）——
- * 用户网盘里躺着的 1.0.4 备份不能因为升级就作废。见文件头的信封常量，
- * 以及 `~/harmony/standerds/BACKUP-FORMAT.md`。
+ * 奁自己的东西。**旧文件永远读得进来**（`kind === "lian-backup"`，R9）。
+ * 读的一侧的判断顺序与各档提示语见 `importUri`；贯标声明在
+ * `docs/standards/implementation.md`。
  *
  * ## 为什么导入是**合并**而不是覆盖
  *
@@ -210,11 +219,15 @@ export class DataExport {
    *
    * 文件名和保存位置由用户在系统面板里定 —— 走 `FileExporter.saveBytes`，
    * 它内部先落暂存目录再问位置（顺序问题在那边的注释里）。
+   *
+   * **未知字段会铺回去**（R10）：payload 顶层和每个条目里，导入时留下的
+   * 别人的字段先垫底，我们认识的字段压在上面（同名以本机为准）。
    */
   async exportAll(appVersion: string): Promise<ExportOutcome> {
     try {
+      const kept: KeptFields = await this.loadKeep();
       const ids: string[] = this.allAppIds();
-      const apps: BackupApp[] = [];
+      const outApps: Object[] = [];
       const b64: util.Base64Helper = new util.Base64Helper();
       let assetCount: number = 0;
       for (let i = 0; i < ids.length; i++) {
@@ -224,7 +237,7 @@ export class DataExport {
         const manifest: string = this.local.readAppFile(id, 'manifest.json') ?? '';
 
         // 附件字节跟着一起走。墓碑不导 —— 文件里留一条"已删除"的字节没有意义
-        const bytes: BackupAsset[] = [];
+        const bytes: Object[] = [];
         for (let j = 0; j < snap.assets.length; j++) {
           const a: AssetRow = snap.assets[j];
           if (a.deleted !== 0) {
@@ -239,21 +252,38 @@ export class DataExport {
           bytes.push({
             id: a.id,
             mime: a.mime,
-            // 标准要求带上原始字节数：导入端拿 base64 长度 ×3/4 跟它对
+            // R6：带上原始字节数，导入端拿 base64 长度 ×3/4 跟它对
             bytes: data.length,
             data: b64.encodeToStringSync(data)
           } as BackupAsset);
           assetCount++;
         }
 
-        apps.push({
-          appId: id,
-          manifest: manifest,
-          html: html,
-          snapshot: canonical(snap),
-          assets: bytes
-        } as BackupApp);
+        // 条目：先垫该 appId 留着的未知键，再压我们认识的（R10）
+        const entry: Record<string, Object> = {};
+        const keepEntry: Object | undefined = kept.apps[id];
+        if (isPlainObject(keepEntry)) {
+          const km: Record<string, Object> = keepEntry as Record<string, Object>;
+          const kk: string[] = Object.keys(km);
+          for (let k = 0; k < kk.length; k++) {
+            entry[kk[k]] = km[kk[k]];
+          }
+        }
+        entry['appId'] = id;
+        entry['manifest'] = manifest;
+        entry['html'] = html;
+        entry['snapshot'] = canonical(snap);
+        entry['assets'] = bytes;
+        outApps.push(entry);
       }
+
+      // payload：顶层留着的未知键垫底，`apps` 是权威键、最后压上
+      const payload: Record<string, Object> = {};
+      const pk: string[] = Object.keys(kept.payload);
+      for (let k = 0; k < pk.length; k++) {
+        payload[pk[k]] = kept.payload[pk[k]];
+      }
+      payload['apps'] = outApps;
 
       const env: Envelope = {
         magic: MAGIC,
@@ -265,7 +295,7 @@ export class DataExport {
         device: deviceName(),
         payloadKind: PAYLOAD_KIND,
         payloadVersion: PAYLOAD_VERSION,
-        payload: { apps: apps } as BackupPayload
+        payload: payload
       } as Envelope;
 
       const text: string = JSON.stringify(env);
@@ -275,11 +305,11 @@ export class DataExport {
         return { ok: false, msg: '已取消导出', apps: 0 } as ExportOutcome;
       }
       hilog.info(DOMAIN, TAG, '已导出 %{public}d 个应用（%{public}d 个附件）到 %{public}s',
-        apps.length, assetCount, saved.uri);
+        outApps.length, assetCount, saved.uri);
       return {
         ok: true,
-        msg: `已导出 ${apps.length} 个应用（${assetCount} 个附件）`,
-        apps: apps.length
+        msg: `已导出 ${outApps.length} 个应用（${assetCount} 个附件）`,
+        apps: outApps.length
       } as ExportOutcome;
     } catch (err) {
       hilog.error(DOMAIN, TAG, '导出失败 %{public}s', JSON.stringify(err));
@@ -308,15 +338,23 @@ export class DataExport {
   }
 
   /**
-   * 导入一份备份。
+   * 导入一份备份。**先整体读进来、逐条预校验，再动本机数据**（R8「不半量导入」
+   * 的应该项：前半段失败时一条都不落库）。
    *
-   * **先整体解析、再逐应用落地** —— 解析阶段不碰任何本机数据。一份被改坏的
-   * 文件应该停在"读不懂"，而不是导进去一半。
+   * 判断顺序照标准 R8，**每档不许串档**（提示语可以自己措辞，但别把"文件坏了"
+   * 说成"版本不对"）：
    *
-   * 识别顺序照标准 §6：`magic` 是不是自己人 → 是哪个应用 → payload 认不认识；
-   * 没有 `magic` 的按旧格式（`kind === "lian-backup"`）读。**每一步的提示语
-   * 都要说人话** —— "这是「咿呀毅芽」的备份，请到咿呀毅芽里恢复" 比笼统的
-   * "这不是备份文件"有用得多。
+   *   1. 不是合法 JSON / 顶层不是对象        →「这不是备份文件」
+   *   2. magic = songwupei-backup
+   *      2a 是自己 → 认 payloadKind / payloadVersion / 形状
+   *            形状不合法（缺键、不是数组）  →「备份文件不完整或已损坏」
+   *      2b 是别人 →「这是「X」的备份，请到「X」里恢复」，**不导入**
+   *   3. 没有 magic → legacy（kind === "lian-backup"）
+   *   4. 都不认识                            →「这不是备份文件」
+   *
+   * 「形状不合法」和「某一条数据坏」是**两件事**：前者是整个文件不成形，
+   * 后者是文件好、某条记录解不开 —— 后者报哪一条，别把能救的一起毙掉。
+   * 而 `apps: []`（合法但空）**报成功**：本机没有应用时导出空备份是合法的。
    */
   async importUri(uri: string): Promise<ImportOutcome> {
     let text: string = '';
@@ -336,65 +374,92 @@ export class DataExport {
       return { ok: false, msg: '这不是备份文件（内容不是 JSON）',
         apps: 0, rows: 0, assets: 0 } as ImportOutcome;
     }
-    if (raw === null || typeof raw !== 'object') {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
       return { ok: false, msg: '这不是备份文件（顶层不是对象）',
         apps: 0, rows: 0, assets: 0 } as ImportOutcome;
     }
 
-    const magic: string = raw.magic === undefined ? '' : raw.magic;
-    let list: BackupApp[] = [];
+    const magic: string = strOf(raw.magic);
+    const list: BackupApp[] = [];
+    /** 每个条目**原文的 map** —— R10 要拿它挑出未知键；legacy 没有这一层 */
+    const looseList: Record<string, Object>[] = [];
+    /** payload 顶层的 map（新信封才有）—— 同上，挑未知键用 */
+    let payloadMap: Record<string, Object> | null = null;
 
     if (magic === MAGIC) {
-      // ── 新信封：先认领，再认内容 ──
-      const who: string = raw.app === undefined ? '' : raw.app;
-      const whoName: string = (raw.appName !== undefined && raw.appName.length > 0)
-        ? raw.appName : who;
+      // ── 新信封：先认领，再认内容，最后校形状（2c）──
+      const who: string = strOf(raw.app);
+      const whoName: string = raw.appName !== undefined && strOf(raw.appName).length > 0
+        ? strOf(raw.appName) : who;
       if (who !== APP_ID) {
         return {
           ok: false,
-          msg: who.length > 0 ? `这是「${whoName}」的备份，请到${whoName}里恢复`
+          msg: who.length > 0 ? `这是「${whoName}」的备份，请到「${whoName}」里恢复`
             : '这份备份没有写是哪个应用的，本机读不了',
           apps: 0, rows: 0, assets: 0
         } as ImportOutcome;
       }
-      const envelope: number = raw.envelope === undefined ? 0 : raw.envelope;
-      if (envelope < 1) {
+      const envelope: number = numOf(raw.envelope);
+      if (!(envelope >= 1)) {
         return { ok: false, msg: '这不是备份文件（缺少信封版本号）',
           apps: 0, rows: 0, assets: 0 } as ImportOutcome;
       }
       if (envelope > ENVELOPE) {
-        return { ok: false, msg: `备份文件来自更新版本的奁（信封 v${envelope}），本机读不了`,
+        return { ok: false, msg: `备份文件来自更新版本的「${APP_NAME}」（信封 v${envelope}），本机读不了`,
           apps: 0, rows: 0, assets: 0 } as ImportOutcome;
       }
-      const kind: string = raw.payloadKind === undefined ? '' : raw.payloadKind;
+      const kind: string = strOf(raw.payloadKind);
       if (kind !== PAYLOAD_KIND) {
-        return { ok: false, msg: `这是奁的备份，但内容格式（${kind}）本机读不了`,
+        return { ok: false, msg: `这是「${APP_NAME}」的备份，但内容格式（${kind}）本机读不了`,
           apps: 0, rows: 0, assets: 0 } as ImportOutcome;
       }
-      const pv: number = raw.payloadVersion === undefined ? 0 : raw.payloadVersion;
-      if (pv < 1) {
+      const pv: number = numOf(raw.payloadVersion);
+      if (!(pv >= 1)) {
         return { ok: false, msg: '这不是备份文件（缺少格式版本号）',
           apps: 0, rows: 0, assets: 0 } as ImportOutcome;
       }
       if (pv > PAYLOAD_VERSION) {
-        return { ok: false, msg: `备份文件来自更新版本的奁（格式 v${pv}），本机读不了`,
+        return { ok: false, msg: `备份文件来自更新版本的「${APP_NAME}」（格式 v${pv}），本机读不了`,
           apps: 0, rows: 0, assets: 0 } as ImportOutcome;
       }
-      list = (raw.payload === undefined || raw.payload.apps === undefined) ? [] : raw.payload.apps;
-    } else if (raw.kind === LEGACY_KIND) {
-      // ── 旧信封（≤1.0.4）：补齐成同一个形状再走后面的路 ──
-      const legacy: LegacyApp[] = raw.apps === undefined ? [] : raw.apps;
-      for (let i = 0; i < legacy.length; i++) {
-        const a: LegacyApp = legacy[i];
-        const assets: BackupAsset[] = [];
-        const oldAssets: LegacyAsset[] = a.assets === undefined ? [] : a.assets;
-        for (let j = 0; j < oldAssets.length; j++) {
-          // 旧格式没有 mime / bytes —— 置空串和 0（导入端不拿它们做判断）
-          assets.push({ id: oldAssets[j].id, mime: '', bytes: 0,
-            data: oldAssets[j].data } as BackupAsset);
+
+      // ── 2c：形状不合法（文件坏了）──
+      if (!isPlainObject(raw.payload)) {
+        return { ok: false, msg: '备份文件不完整或已损坏（没有 payload）',
+          apps: 0, rows: 0, assets: 0 } as ImportOutcome;
+      }
+      payloadMap = raw.payload as Record<string, Object>;
+      const appsRaw: Object | undefined = payloadMap['apps'];
+      if (!Array.isArray(appsRaw)) {
+        // 缺 `apps` 键、或它不是数组 —— 都算文件坏了。
+        // （`apps: []` 是另一种情况：合法但空，下面按成功报）
+        return { ok: false, msg: '备份文件不完整或已损坏（应用列表不是一个数组）',
+          apps: 0, rows: 0, assets: 0 } as ImportOutcome;
+      }
+      const arr: Object[] = appsRaw as Object[];
+      for (let i = 0; i < arr.length; i++) {
+        if (!isPlainObject(arr[i])) {
+          return { ok: false, msg: '备份文件不完整或已损坏（应用列表里有一条不是对象）',
+            apps: 0, rows: 0, assets: 0 } as ImportOutcome;
         }
-        list.push({ appId: '', manifest: a.manifest, html: a.html,
-          snapshot: a.snapshot, assets: assets } as BackupApp);
+        const m: Record<string, Object> = arr[i] as Record<string, Object>;
+        looseList.push(m);
+        list.push(appFromLoose(m));
+      }
+    } else if (strOf(raw.kind) === LEGACY_KIND) {
+      // ── 旧信封（≤1.0.4，R9）：payload 就是 apps 数组，条目没有 appId/mime/bytes ──
+      if (!Array.isArray(raw.apps)) {
+        return { ok: false, msg: '备份文件不完整或已损坏（应用列表不是一个数组）',
+          apps: 0, rows: 0, assets: 0 } as ImportOutcome;
+      }
+      const arr: Object[] = raw.apps as Object[];
+      for (let i = 0; i < arr.length; i++) {
+        if (!isPlainObject(arr[i])) {
+          return { ok: false, msg: '备份文件不完整或已损坏（应用列表里有一条不是对象）',
+            apps: 0, rows: 0, assets: 0 } as ImportOutcome;
+        }
+        // 旧条目缺的字段（appId / mime / bytes）由 appFromLoose 补成同一个形状
+        list.push(appFromLoose(arr[i] as Record<string, Object>));
       }
       hilog.info(DOMAIN, TAG, '按旧信封（%{public}s）读入 %{public}d 个应用',
         LEGACY_KIND, list.length);
@@ -404,16 +469,43 @@ export class DataExport {
     }
 
     if (list.length === 0) {
-      return { ok: false, msg: '备份文件里没有任何应用', apps: 0, rows: 0, assets: 0 } as ImportOutcome;
+      // 合法但空 —— **报成功**。本机没有应用时导出空备份是完全合法的，
+      // 把它当错误拒绝等于自己造了一个假故障。
+      hilog.info(DOMAIN, TAG, '这份备份里没有应用');
+      return { ok: true, msg: '这份备份里没有应用', apps: 0, rows: 0, assets: 0 } as ImportOutcome;
     }
 
+    // ── 预校验（R8「不半量导入」）：所有条目的快照先全解一遍，谁坏报谁 ──
+    const parsedList: AppSnapshot[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const outcome = parseSnapshot(list[i].snapshot);
+      if (outcome.snapshot === null) {
+        return {
+          ok: false,
+          msg: `备份文件里有一条记录解不开：${outcome.error}`,
+          apps: 0, rows: 0, assets: 0
+        } as ImportOutcome;
+      }
+      parsedList.push(outcome.snapshot);
+    }
+
+    // ── 落地 ──
+    const kept: KeptFields = await this.loadKeep();
+    let keptDirty: boolean = false;
     let apps: number = 0;
     let rows: number = 0;
     let assets: number = 0;
     const failed: string[] = [];
     for (let i = 0; i < list.length; i++) {
       const entry: BackupApp = list[i];
-      const r: AppOutcome = await this.importOne(entry);
+      const r: AppOutcome = await this.importOne(entry, parsedList[i]);
+      // R10：不管这一条导没导成，它带的未知字段都先收下 —— 收下不等于导入，
+      // 下次导出会原样带回去
+      if (payloadMap !== null && i < looseList.length) {
+        if (this.harvest(payloadMap, looseList[i], parsedList[i].appId, kept)) {
+          keptDirty = true;
+        }
+      }
       if (!r.ok) {
         failed.push(r.note);
         continue;
@@ -426,6 +518,9 @@ export class DataExport {
       }
       rows += r.rows;
       assets += r.assets;
+    }
+    if (keptDirty) {
+      await this.saveKeep(kept);
     }
 
     hilog.info(DOMAIN, TAG, '导入完成：%{public}d 个应用有变化，%{public}d 行，%{public}d 个附件，%{public}d 个失败',
@@ -442,18 +537,15 @@ export class DataExport {
   /**
    * 导入一个应用：补代码（缺才补）+ 合并数据 + 搬附件字节。
    *
+   * `remote` 是**预校验时解好的快照**（调用方已确认它解得到），所以这里不再
+   * 解第二遍 —— 也正因为预校验在循环之外，"某一条坏"能在动任何数据之前就报出来。
+   *
    * 顺序不能反（和网盘同步那边是同一条不变式）：
    *   **先落附件字节，再写附件行，最后处理墓碑。**
    * 反过来的话，中途失败会留下"有行没字节"的记录 —— `assets.list()` 列得
    * 出来、点开读不到，看起来就是数据丢了。
    */
-  private async importOne(entry: BackupApp): Promise<AppOutcome> {
-    const snapPoint: string = entry.snapshot === undefined ? '' : entry.snapshot;
-    const parsed = parseSnapshot(snapPoint);
-    if (parsed.snapshot === null) {
-      return { ok: false, rows: 0, assets: 0, code: false, note: parsed.error } as AppOutcome;
-    }
-    const remote: AppSnapshot = parsed.snapshot;
+  private async importOne(entry: BackupApp, remote: AppSnapshot): Promise<AppOutcome> {
     const id: string = remote.appId;
     if (id.length === 0) {
       return { ok: false, rows: 0, assets: 0, code: false,
@@ -462,8 +554,8 @@ export class DataExport {
 
     try {
       // ── 代码：本机没有这个应用才铺 ──
-      const html: string = entry.html === undefined ? '' : entry.html;
-      const manifest: string = entry.manifest === undefined ? '' : entry.manifest;
+      const html: string = entry.html.length > 0 ? entry.html : '';
+      const manifest: string = entry.manifest.length > 0 ? entry.manifest : '';
       const installed: boolean = this.registry.readManifest(id) !== null;
       let installedCode: boolean = false;
       if (!installed && html.length > 0 && manifest.length > 0) {
@@ -532,7 +624,7 @@ export class DataExport {
           && mine.updatedAt > theirs.updatedAt;
         if (!this.local.hasAsset(id, a.id) || !mineWins) {
           const data: Uint8Array = b64.decodeSync(entryBytes.data);
-          // 标准里的三方核对：base64 长度 × 3/4 应当等于文件里写的 bytes。
+          // R6 的三方核对：base64 长度 × 3/4 应当等于文件里写的 bytes。
           // 对不上只记日志 —— 数据本身在 data 里，不值得为一句对不上丢一整条
           if (entryBytes.bytes > 0 && data.length !== entryBytes.bytes) {
             hilog.warn(DOMAIN, TAG,
@@ -568,6 +660,100 @@ export class DataExport {
       hilog.error(DOMAIN, TAG, '导入 %{public}s 失败 %{public}s', id, JSON.stringify(err));
       return { ok: false, rows: 0, assets: 0, code: false,
         note: `${id}：${explainFsError(err)}` } as AppOutcome;
+    }
+  }
+
+  /* ================= R10：未知字段透传 ================= */
+
+  /**
+   * 把这一条里我们不认识的字段收进 `kept`（浅合并）。
+   *
+   * 收两个层次：payload 顶层的未知键、以及这个条目里的未知键（按 appId 存）。
+   * 条目级也要收的理由：奁的 payload 是"装多条记录的容器"，将来加字段
+   * （tags、origin……）更可能加在条目上 —— 只做顶层的话，条目级照样丢。
+   *
+   * 返回是否真的收进了东西（没有就不必落盘）。
+   */
+  private harvest(payloadMap: Record<string, Object>, entryMap: Record<string, Object>,
+    appId: string, kept: KeptFields): boolean {
+    let dirty: boolean = false;
+
+    const pk: string[] = Object.keys(payloadMap);
+    for (let i = 0; i < pk.length; i++) {
+      const k: string = pk[i];
+      if (k === 'apps') {
+        continue;
+      }
+      kept.payload[k] = payloadMap[k];
+      dirty = true;
+    }
+
+    if (appId.length > 0) {
+      const unknown: Record<string, Object> = {};
+      let any: boolean = false;
+      const ek: string[] = Object.keys(entryMap);
+      for (let i = 0; i < ek.length; i++) {
+        const k: string = ek[i];
+        if (KNOWN_APP_KEYS.indexOf(k) >= 0) {
+          continue;
+        }
+        unknown[k] = entryMap[k];
+        any = true;
+      }
+      if (any) {
+        // 浅合并：这一条留过的旧键保留，同名的新值覆盖
+        const merged: Record<string, Object> = {};
+        const old: Object | undefined = kept.apps[appId];
+        if (isPlainObject(old)) {
+          const om: Record<string, Object> = old as Record<string, Object>;
+          const ok: string[] = Object.keys(om);
+          for (let i = 0; i < ok.length; i++) {
+            merged[ok[i]] = om[ok[i]];
+          }
+        }
+        const nk: string[] = Object.keys(unknown);
+        for (let i = 0; i < nk.length; i++) {
+          merged[nk[i]] = unknown[nk[i]];
+        }
+        kept.apps[appId] = merged;
+        dirty = true;
+      }
+    }
+    return dirty;
+  }
+
+  /** 读留存。读不出来就当空的 —— 它只是"顺带保留"，不该挡住导入/导出 */
+  private async loadKeep(): Promise<KeptFields> {
+    const empty: KeptFields = { payload: {}, apps: {} } as KeptFields;
+    try {
+      const store: preferences.Preferences =
+        await preferences.getPreferences(this.context, { name: KEEP_STORE });
+      const text: string = store.getSync(KEEP_KEY, '') as string;
+      if (text.length === 0) {
+        return empty;
+      }
+      const parsed: KeptFields = JSON.parse(text) as KeptFields;
+      if (parsed === null || !isPlainObject(parsed.payload) || !isPlainObject(parsed.apps)) {
+        return empty;
+      }
+      return parsed;
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, '读导入留存失败（按空处理）：%{public}s', JSON.stringify(err));
+      return empty;
+    }
+  }
+
+  private async saveKeep(kept: KeptFields): Promise<void> {
+    try {
+      const store: preferences.Preferences =
+        await preferences.getPreferences(this.context, { name: KEEP_STORE });
+      store.putSync(KEEP_KEY, JSON.stringify(kept));
+      await store.flush();
+      hilog.info(DOMAIN, TAG, '留存的未知字段：payload %{public}d 项 / 条目 %{public}d 个',
+        Object.keys(kept.payload).length, Object.keys(kept.apps).length);
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, '写导入留存失败（下次导出少带几个字段，不影响数据）：%{public}s',
+        JSON.stringify(err));
     }
   }
 
@@ -657,10 +843,14 @@ export class DataExport {
     return out;
   }
 
-  /** 文件名：奁-备份-2026-10-15.json（同一天导两次由系统面板自己加序号） */
+  /**
+   * 文件名：`<显示名>-备份-YYYY-MM-DD.json`（R1）。
+   * 日期取**本机时区**的今天 —— 不用 `exportedAt` 反推（东八区凌晨会差一天）；
+   * 同一天导两次由系统保存面板自己加序号。
+   */
   private fileName(): string {
     const d: Date = new Date();
-    return `奁-备份-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
+    return `${APP_NAME}-备份-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
   }
 }
 
@@ -669,7 +859,7 @@ function pad(n: number): string {
 }
 
 /**
- * 设备名（信封的 `device`，标准 §4 里是可选字段）。
+ * 设备名（信封的 `device`，标准 R3 里是可选字段）。
  * **拿不到就空串** —— 它只是给人看的，不该因为一个可选字段让导出整个失败。
  */
 function deviceName(): string {
@@ -678,4 +868,55 @@ function deviceName(): string {
   } catch (err) {
     return '';
   }
+}
+
+/* ================= JSON 的宽松读法 =================
+ *
+ * 读的一侧拿到的是 `JSON.parse` 的结果，字段类型在编译期是不知道的 ——
+ * 下面三个小函数就是那道运行时防线（R8 2c 靠它们把"文件坏了"和
+ * "值刚好是空"分开）。别图省事改成 `as` 强转：那等于把校验删掉。
+ */
+
+function isPlainObject(v: Object | undefined): boolean {
+  return v !== undefined && v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function strOf(v: Object | undefined): string {
+  return typeof v === 'string' ? v as string : '';
+}
+
+function numOf(v: Object | undefined): number {
+  return typeof v === 'number' ? v as number : 0;
+}
+
+/**
+ * 把一个条目（宽松 map）翻成 `BackupApp`。
+ * 缺的字段补成空串/空数组 —— 旧信封（R9）的条目本来就没有 `appId` / `mime` /
+ * `bytes`，走同一条路补齐，不用第二套代码。
+ */
+function appFromLoose(m: Record<string, Object>): BackupApp {
+  const assets: BackupAsset[] = [];
+  const rawAssets: Object | undefined = m['assets'];
+  if (Array.isArray(rawAssets)) {
+    const arr: Object[] = rawAssets as Object[];
+    for (let i = 0; i < arr.length; i++) {
+      if (!isPlainObject(arr[i])) {
+        continue;   // 坏的单条附件丢掉；它的行也缺字节，导入时本来就会跳过
+      }
+      const am: Record<string, Object> = arr[i] as Record<string, Object>;
+      assets.push({
+        id: strOf(am['id']),
+        mime: strOf(am['mime']),
+        bytes: numOf(am['bytes']),
+        data: strOf(am['data'])
+      } as BackupAsset);
+    }
+  }
+  return {
+    appId: strOf(m['appId']),
+    manifest: strOf(m['manifest']),
+    html: strOf(m['html']),
+    snapshot: strOf(m['snapshot']),
+    assets: assets
+  } as BackupApp;
 }

@@ -1,0 +1,16 @@
+{
+  "magic": "songwupei-backup",
+  "envelope": 1,
+  "app": "yiyayiya",
+  "appName": "咿呀毅芽",
+  "appVersion": "1.0.10",
+  "exportedAt": "2026-10-15T03:00:00.000Z",
+  "device": "sample",
+  "payloadKind": "yiyayiya.journal",
+  "payloadVersion": 1,
+  "payload": {
+    "ops": [],
+    "content": "",
+    "parentLock": ""
+  }
+}

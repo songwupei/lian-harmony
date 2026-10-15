@@ -1,0 +1,13 @@
+{
+  "kind": "lian-backup",
+  "appVersion": "1.0.4",
+  "exportedAt": "2026-10-15T03:00:00.000Z",
+  "apps": [
+    {
+      "manifest": "{\"appId\":\"capsule.app-sample\",\"name\":\"示例清单\",\"version\":\"1.0.0\",\"entry\":\"index.html\",\"format\":\"capsule\"}",
+      "html": "<!doctype html><html><body><p>示例</p></body></html>",
+      "snapshot": "{\"v\":1,\"appId\":\"capsule.app-sample\",\"name\":\"示例清单\",\"format\":\"capsule\",\"collections\":{},\"meta\":{},\"metaTs\":{},\"assets\":[]}",
+      "assets": []
+    }
+  ]
+}

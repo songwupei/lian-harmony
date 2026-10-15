@@ -1,0 +1,14 @@
+{
+  "magic": "songwupei-backup",
+  "envelope": 1,
+  "app": "lian",
+  "appName": "奁",
+  "appVersion": "1.0.5",
+  "exportedAt": "2026-10-15T03:00:00.000Z",
+  "device": "sample",
+  "payloadKind": "lian.snapshot",
+  "payloadVersion": 1,
+  "payload": {
+    "note": "这是 2c 的用例：信封字段全对，但 payload 里没有 apps —— 那是必填的"
+  }
+}

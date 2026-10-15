@@ -1,0 +1,15 @@
+{
+  "magic": "songwupei-backup",
+  "envelope": 1,
+  "app": "lian",
+  "appName": "奁",
+  "appVersion": "1.0.5",
+  "exportedAt": "2026-10-15T03:00:00.000Z",
+  "device": "sample",
+  "payloadKind": "lian.snapshot",
+  "payloadVersion": 1,
+  "payload": {
+    "apps": 42,
+    "note": "2c 的第二种：apps 存在但不是数组 —— 现状会静默报成功「没有新数据」"
+  }
+}
