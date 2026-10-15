@@ -1,0 +1,78 @@
+{
+  "magic": "songwupei-backup",
+  "envelope": 1,
+  "app": "lian",
+  "appName": "奁",
+  "appVersion": "1.0.5",
+  "exportedAt": "2026-10-15T03:42:56.648Z",
+  "device": "emulator",
+  "payloadKind": "lian.snapshot",
+  "payloadVersion": 1,
+  "payload": {
+    "futureThing": {
+      "a": 1,
+      "b": [
+        2,
+        3
+      ]
+    },
+    "note": "将来版本加的东西",
+    "futureTop": {
+      "v": 2,
+      "list": [
+        "x",
+        "y"
+      ]
+    },
+    "apps": [
+      {
+        "appId": "capsule.app-60dc56f7",
+        "manifest": "…（243 字符的 manifest，真件里为完整正文）",
+        "html": "…（20630 字符的 html，真件里为完整正文）",
+        "snapshot": "{\"v\":1,\"appId\":\"capsule.app-60dc56f7\",\"name\":\"Todo List\",\"format\":\"capsule\",\"code\":{\"version\":\"1.0.0\",\"updatedAt\":\"\"},\"collections\":{\"todos\":[{\"_id\":\"019488a1-0001-7000-8000-000000000001\",\"_created_at\":\"2026-10-14T11:25:10.511Z\",\"_updated_at\":\"2026-10-14T11:25:10.511Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0001-7000-8000-000000000001\\\",\\\"text\\\":\\\"Finalize venue contract\\\",\\\"completed\\\":true,\\\"created_at\\\":\\\"2026-01-05T09:00:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:05:43\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:05:43\\\"}\"},{\"_id\":\"019488a1-0001-7000-8000-000000000002\",\"_created_at\":\"2026-10-14T11:25:10.511Z\",\"_updated_at\":\"2026-10-14T11:25:10.511Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0001-7000-8000-000000000002\\\",\\\"text\\\":\\\"Order merchandise & prints\\\",\\\"completed\\\":false,\\\"created_at\\\":\\\"2026-01-05T09:05:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:05:43\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:05:43\\\"}\"},{\"_id\":\"019488a1-0001-7000-8000-000000000003\",\"_created_at\":\"2026-10-14T11:25:10.511Z\",\"_updated_at\":\"2026-10-14T11:25:10.511Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0001-7000-8000-000000000003\\\",\\\"text\\\":\\\"Send speaker invitations\\\",\\\"completed\\\":false,\\\"created_at\\\":\\\"2026-01-05T09:10:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:05:43\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:05:43\\\"}\"},{\"_id\":\"019488a1-0001-7000-8000-000000000004\",\"_created_at\":\"2026-10-14T11:25:10.511Z\",\"_updated_at\":\"2026-10-14T11:25:10.511Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0001-7000-8000-000000000004\\\",\\\"text\\\":\\\"Set up ticketing page\\\",\\\"completed\\\":false,\\\"created_at\\\":\\\"2026-01-05T09:15:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:05:43\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:05:43\\\"}\"},{\"_id\":\"mv28pa3d_0150o2\",\"_created_at\":\"2026-10-10T10:16:51.289Z\",\"_updated_at\":\"2026-10-10T10:16:51.289Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"mv28pa3d_0150o2\\\",\\\"text\\\":\\\"Buy groceries\\\",\\\"completed\\\":false,\\\"created_at\\\":\\\"2026-10-10T10:16:51.284Z\\\"}\"},{\"_id\":\"mv28pgbp_02e4c2\",\"_created_at\":\"2026-10-10T10:16:59.365Z\",\"_updated_at\":\"2026-10-10T10:16:59.365Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"mv28pgbp_02e4c2\\\",\\\"text\\\":\\\"Water the plants\\\",\\\"completed\\\":false,\\\"created_at\\\":\\\"2026-10-10T10:16:59.364Z\\\"}\"},{\"_id\":\"mv28pml5_03u3jr\",\"_created_at\":\"2026-10-10T10:17:07.481Z\",\"_updated_at\":\"2026-10-10T10:17:07.481Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"mv28pml5_03u3jr\\\",\\\"text\\\":\\\"Call the dentist\\\",\\\"completed\\\":false,\\\"created_at\\\":\\\"2026-10-10T10:17:07.480Z\\\"}\"}]},\"meta\":{},\"metaTs\":{},\"assets\":[]}",
+        "assets": []
+      },
+      {
+        "appId": "bento.app-411ab964",
+        "manifest": "…（238 字符的 manifest，真件里为完整正文）",
+        "html": "…（731107 字符的 html，真件里为完整正文）",
+        "snapshot": "{\"v\":1,\"appId\":\"bento.app-411ab964\",\"name\":\"奁 · 三种格式\",\"format\":\"bento\",\"code\":{\"version\":\"1.0.0\",\"updatedAt\":\"\"},\"collections\":{},\"meta\":{},\"metaTs\":{},\"assets\":[]}",
+        "assets": []
+      },
+      {
+        "futureEntry": {
+          "tags": [
+            "a",
+            "b"
+          ],
+          "origin": "别处"
+        },
+        "appId": "capsule.app-sample",
+        "manifest": "…（102 字符的 manifest，真件里为完整正文）",
+        "html": "…（50 字符的 html，真件里为完整正文）",
+        "snapshot": "{\"v\":1,\"appId\":\"capsule.app-sample\",\"name\":\"示例清单\",\"format\":\"capsule\",\"code\":{\"version\":\"1.0.0\",\"updatedAt\":\"\"},\"collections\":{\"items\":[{\"_id\":\"it-01\",\"_created_at\":\"2026-10-14T11:00:00.000Z\",\"_updated_at\":\"2026-10-14T11:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"it-01\\\",\\\"text\\\":\\\"买牛奶\\\",\\\"done\\\":false}\"}]},\"meta\":{},\"metaTs\":{},\"assets\":[]}",
+        "assets": []
+      },
+      {
+        "appId": "capsule.app-69db20dd",
+        "manifest": "",
+        "html": "",
+        "snapshot": "{\"v\":1,\"appId\":\"capsule.app-69db20dd\",\"name\":\"\",\"format\":\"\",\"code\":{\"version\":\"\",\"updatedAt\":\"\"},\"collections\":{\"capsule_localstorage\":[{\"_id\":\"time_billing_day\",\"_created_at\":\"2026-10-10T10:37:23.582Z\",\"_updated_at\":\"2026-10-10T10:37:23.582Z\",\"_deleted\":0,\"doc\":\"\\\"2026-02-03\\\"\"},{\"_id\":\"time_billing_tab\",\"_created_at\":\"2026-10-10T10:37:23.570Z\",\"_updated_at\":\"2026-10-10T10:37:23.570Z\",\"_deleted\":0,\"doc\":\"\\\"timer\\\"\"},{\"_id\":\"time_billing_week\",\"_created_at\":\"2026-10-10T10:37:23.579Z\",\"_updated_at\":\"2026-10-10T10:37:23.579Z\",\"_deleted\":0,\"doc\":\"\\\"2026-02-02\\\"\"}],\"clients\":[{\"_id\":\"019488a1-0007-7000-8000-000000000001\",\"_created_at\":\"2026-10-10T10:37:23.547Z\",\"_updated_at\":\"2026-10-10T10:37:23.547Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0007-7000-8000-000000000001\\\",\\\"name\\\":\\\"Acme Studios\\\",\\\"email\\\":\\\"billing@acmestudios.com\\\",\\\"address\\\":\\\"123 Innovation Way\\\\nSan Francisco, CA\\\",\\\"currency\\\":\\\"USD\\\",\\\"vatId\\\":\\\"\\\",\\\"taxTreatment\\\":\\\"domestic\\\",\\\"createdAt\\\":\\\"2026-01-15T09:00:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:08:48\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:08:48\\\"}\"},{\"_id\":\"019488a1-0007-7000-8000-000000000002\",\"_created_at\":\"2026-10-10T10:37:23.547Z\",\"_updated_at\":\"2026-10-10T10:37:23.547Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0007-7000-8000-000000000002\\\",\\\"name\\\":\\\"Northwind Retail\\\",\\\"email\\\":\\\"ap@northwind.example\\\",\\\"address\\\":\\\"5 Harbour Road\\\\nRotterdam\\\",\\\"currency\\\":\\\"EUR\\\",\\\"vatId\\\":\\\"NL987654321B01\\\",\\\"taxTreatment\\\":\\\"reverse-charge\\\",\\\"createdAt\\\":\\\"2026-01-20T09:00:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:08:48\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:08:48\\\"}\"}],\"expenses\":[{\"_id\":\"019488a1-0007-7000-8000-000000000301\",\"_created_at\":\"2026-10-10T10:37:23.547Z\",\"_updated_at\":\"2026-10-10T10:37:23.547Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0007-7000-8000-000000000301\\\",\\\"projectId\\\":\\\"019488a1-0007-7000-8000-000000000101\\\",\\\"date\\\":\\\"2026-02-03\\\",\\\"amount\\\":49,\\\"category\\\":\\\"Software\\\",\\\"notes\\\":\\\"Stock photography licence\\\",\\\"isBillable\\\":true,\\\"invoiceId\\\":null,\\\"createdAt\\\":\\\"2026-02-03T11:00:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:08:48\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:08:48\\\"}\"}],\"projects\":[{\"_id\":\"019488a1-0007-7000-8000-000000000101\",\"_created_at\":\"2026-10-10T10:37:23.547Z\",\"_updated_at\":\"2026-10-10T10:37:23.547Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0007-7000-8000-000000000101\\\",\\\"clientId\\\":\\\"019488a1-0007-7000-8000-000000000001\\\",\\\"name\\\":\\\"Brand Identity & Web App\\\",\\\"billingType\\\":\\\"hourly\\\",\\\"hourlyRate\\\":125,\\\"budgetHours\\\":40,\\\"budgetFee\\\":0,\\\"color\\\":\\\"#3b82f6\\\",\\\"status\\\":\\\"active\\\",\\\"createdAt\\\":\\\"2026-01-15T10:00:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:08:48\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:08:48\\\"}\"},{\"_id\":\"019488a1-0007-7000-8000-000000000102\",\"_created_at\":\"2026-10-10T10:37:23.547Z\",\"_updated_at\":\"2026-10-10T10:37:23.547Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0007-7000-8000-000000000102\\\",\\\"clientId\\\":\\\"019488a1-0007-7000-8000-000000000002\\\",\\\"name\\\":\\\"Retainer — support & fixes\\\",\\\"billingType\\\":\\\"fixed\\\",\\\"hourlyRate\\\":0,\\\"budgetHours\\\":0,\\\"budgetFee\\\":4000,\\\"color\\\":\\\"#10b981\\\",\\\"status\\\":\\\"active\\\",\\\"createdAt\\\":\\\"2026-02-01T10:00:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:08:48\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:08:48\\\"}\"}],\"settings\":[{\"_id\":\"019488a1-0007-7000-8000-000000000601\",\"_created_at\":\"2026-10-10T10:37:23.547Z\",\"_updated_at\":\"2026-10-10T10:37:23.547Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0007-7000-8000-000000000601\\\",\\\"businessName\\\":\\\"Your Studio\\\",\\\"address\\\":\\\"1 Example Street\\\\n10115 Berlin\\\",\\\"vatId\\\":\\\"\\\",\\\"taxNumber\\\":\\\"\\\",\\\"vatRate\\\":19,\\\"smallBusiness\\\":false,\\\"paymentDetails\\\":\\\"IBAN — add yours in Business details\\\",\\\"noteExempt\\\":\\\"No VAT charged under the small-business scheme.\\\",\\\"noteReverse\\\":\\\"Reverse charge — VAT to be accounted for by the recipient.\\\",\\\"defaultCurrency\\\":\\\"USD\\\",\\\"_created_at\\\":\\\"2026-10-10 10:08:48\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:08:48\\\"}\"}],\"timeEntries\":[{\"_id\":\"019488a1-0007-7000-8000-000000000201\",\"_created_at\":\"2026-10-10T10:45:19.196Z\",\"_updated_at\":\"2026-10-10T10:45:19.196Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0007-7000-8000-000000000201\\\",\\\"projectId\\\":\\\"019488a1-0007-7000-8000-000000000101\\\",\\\"date\\\":\\\"2026-02-02\\\",\\\"durationMinutes\\\":150,\\\"taskCategory\\\":\\\"UI Design\\\",\\\"notes\\\":\\\"Dashboard wireframes and colour palette\\\",\\\"isBillable\\\":true,\\\"invoiceId\\\":null,\\\"createdAt\\\":\\\"2026-02-02T17:30:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:08:48\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:08:48\\\"}\"},{\"_id\":\"019488a1-0007-7000-8000-000000000202\",\"_created_at\":\"2026-10-10T10:45:19.196Z\",\"_updated_at\":\"2026-10-10T10:45:19.196Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0007-7000-8000-000000000202\\\",\\\"projectId\\\":\\\"019488a1-0007-7000-8000-000000000101\\\",\\\"date\\\":\\\"2026-02-03\\\",\\\"durationMinutes\\\":210,\\\"taskCategory\\\":\\\"UI Design\\\",\\\"notes\\\":\\\"Component pass on the invoice editor\\\",\\\"isBillable\\\":true,\\\"invoiceId\\\":null,\\\"createdAt\\\":\\\"2026-02-03T17:30:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:08:48\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:08:48\\\"}\"},{\"_id\":\"019488a1-0007-7000-8000-000000000203\",\"_created_at\":\"2026-10-10T10:45:19.196Z\",\"_updated_at\":\"2026-10-10T10:45:19.196Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0007-7000-8000-000000000203\\\",\\\"projectId\\\":\\\"019488a1-0007-7000-8000-000000000101\\\",\\\"date\\\":\\\"2026-02-04\\\",\\\"durationMinutes\\\":90,\\\"taskCategory\\\":\\\"Admin\\\",\\\"notes\\\":\\\"Weekly planning call\\\",\\\"isBillable\\\":false,\\\"invoiceId\\\":null,\\\"createdAt\\\":\\\"2026-02-04T17:30:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:08:48\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:08:48\\\"}\"},{\"_id\":\"019488a1-0007-7000-8000-000000000204\",\"_created_at\":\"2026-10-10T10:45:19.196Z\",\"_updated_at\":\"2026-10-10T10:45:19.196Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0007-7000-8000-000000000204\\\",\\\"projectId\\\":\\\"019488a1-0007-7000-8000-000000000101\\\",\\\"date\\\":\\\"2026-02-05\\\",\\\"durationMinutes\\\":300,\\\"taskCategory\\\":\\\"Development\\\",\\\"notes\\\":\\\"Wired up the timesheet grid\\\",\\\"isBillable\\\":true,\\\"invoiceId\\\":null,\\\"createdAt\\\":\\\"2026-02-05T17:30:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:08:48\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:08:48\\\"}\"},{\"_id\":\"019488a1-0007-7000-8000-000000000205\",\"_created_at\":\"2026-10-10T10:45:19.196Z\",\"_updated_at\":\"2026-10-10T10:45:19.196Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"019488a1-0007-7000-8000-000000000205\\\",\\\"projectId\\\":\\\"019488a1-0007-7000-8000-000000000102\\\",\\\"date\\\":\\\"2026-02-06\\\",\\\"durationMinutes\\\":120,\\\"taskCategory\\\":\\\"Support\\\",\\\"notes\\\":\\\"Two tickets and a hotfix\\\",\\\"isBillable\\\":true,\\\"invoiceId\\\":null,\\\"createdAt\\\":\\\"2026-02-06T17:30:00Z\\\",\\\"_created_at\\\":\\\"2026-10-10 10:08:48\\\",\\\"_updated_at\\\":\\\"2026-10-10 10:08:48\\\"}\"}]},\"meta\":{},\"metaTs\":{},\"assets\":[{\"_id\":\"asset_bundle_17ighb3.js\",\"belongsTo\":\"bundle\",\"mime\":\"text/javascript\",\"bytes\":419793,\"_created_at\":\"2026-10-10T10:37:23.534Z\",\"_updated_at\":\"2026-10-10T10:37:23.534Z\",\"_deleted\":0},{\"_id\":\"asset_bundle_1gj53ux.js\",\"belongsTo\":\"bundle\",\"mime\":\"text/javascript\",\"bytes\":1053972,\"_created_at\":\"2026-10-10T10:37:23.534Z\",\"_updated_at\":\"2026-10-10T10:37:23.534Z\",\"_deleted\":0}]}",
+        "assets": [
+          {
+            "id": "asset_bundle_17ighb3.js",
+            "mime": "text/javascript",
+            "bytes": 419793,
+            "data": "…"
+          },
+          {
+            "id": "asset_bundle_1gj53ux.js",
+            "mime": "text/javascript",
+            "bytes": 1053972,
+            "data": "…"
+          }
+        ]
+      }
+    ]
+  }
+}

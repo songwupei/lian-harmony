@@ -3,37 +3,66 @@
 STD-001 读入路径的用例，**不用连设备就能跑一遍**。命名和咿呀毅芽那边那套一致
 （`habit-racetrack-harmony/docs/standards/samples/`），两边好对照。
 
-| 文件 | 验哪一档 | 期望结果 |
-|---|---|---|
-| `not-json.json` | R8 第 1 档 | 「这不是备份文件（内容不是 JSON）」 |
-| `not-ours.json` | R8 第 4 档 | 「这不是备份文件」——合法 JSON，但没 `magic`、也不是老格式 |
-| `foreign-yiyayiya.json` | R8 2b | 「这是「咿呀毅芽」的备份，请到咿呀毅芽里恢复」，**不导入** |
-| `newer-envelope.json` | R8 2a（更新版本） | 「备份文件来自更新版本的奁（信封 v2），本机读不了」 |
-| `broken-no-apps.json` | R8 2c（缺 `apps` 键） | 「备份文件不完整或已损坏」—— ⚠️ 现状报「备份文件里没有任何应用」，见下 |
-| `broken-apps-not-array.json` | R8 2c（`apps` 不是数组） | 同上 —— ⚠️ 现状**静默报成功**「没有新数据」，见下 |
-| `legacy-1.0.4.json` | R9 | 正常恢复（`kind === "lian-backup"` 的老路径，`appId` 补成空串） |
-| `example-self.json` | R1–R7 正路 | 正常恢复 1 个应用；信封十项齐全 |
+下表「实测」列是 2026-10-15 在平板模拟器上逐档导入的**原话**（1.0.5，`DataExport.ets` 收紧后）。
 
-## 两个要说清的地方
+| 文件 | 验哪一档 | 期望结果 | 实测 |
+|---|---|---|---|
+| `not-json.json` | R8 第 1 档 | 「这不是备份文件（内容不是 JSON）」 | ✅ 原话一致 |
+| `not-ours.json` | R8 第 4 档 | 「这不是备份文件」——合法 JSON，但没 `magic`、也不是老格式 | ✅ 原话一致 |
+| `foreign-yiyayiya.json` | R8 2b | 「这是「咿呀毅芽」的备份，请到「咿呀毅芽」里恢复」，**不导入** | ✅ 原话一致 |
+| `newer-envelope.json` | R8 2a（更新版本） | 「备份文件来自更新版本的「奁」（信封 v2），本机读不了」 | ✅ 原话一致 |
+| `broken-no-apps.json` | R8 2c（缺 `apps` 键） | 「备份文件不完整或已损坏（应用列表不是一个数组）」 | ✅ 原话一致 |
+| `broken-apps-not-array.json` | R8 2c（`apps: 42`） | 同上 —— 以前**静默报成功** | ✅ 原话一致 |
+| `empty-apps.json` | R8 2c（`apps: []` 合法空备份） | 「这份备份里没有应用」——**报成功**，不是损坏 | ✅ 原话一致 |
+| `mixed-one-broken.json` | R8 2c 逐条失败（2 条：好 + 坏） | 好的照导；坏的**点名**进结束语 | ✅「没有新数据（这份备份本机都已经有了）；1 个应用没导成：capsule.app-broken01：云端文件不是合法的 JSON」 |
+| `r10-unknown.json` | R10（payload 顶层未知键） | 「这份备份里没有应用」，但 `futureThing` / `note` 要**存下来**、下次导出带回去 | ✅ 见下「R10 往返」 |
+| `r10-entry.json` | R10（条目级未知键） | 正常导入；条目的 `futureEntry` 要存下来带回去 | ✅ 见下「R10 往返」 |
+| `legacy-1.0.4.json` | R9 | 正常恢复（`kind === "lian-backup"` 的老路径） | ✅「已导入：1 个应用有变化 · 0 行记录 · 0 个附件」 |
+| `example-self.json` | R1–R7 正路 | 正常恢复 1 个应用；信封十项齐全 | ✅「已导入：1 个应用有变化 · 1 行记录 · 0 个附件」 |
+| `real-export.json` | R1–R7 / R11 真实值（**裁剪版**，见下） | 信封十项按真实值；`payload` 带三个未知键是 R10 的现场证据 | 设备上真导出的产物 |
 
-1. **2c 现在有三种表现，都不合标准**（都源自 `DataExport.ets` 里那句
-   `list = (raw.payload === undefined || raw.payload.apps === undefined) ? [] : raw.payload.apps;`
-   —— 它只兜了"缺键"，没做类型检查）：
-   - `broken-no-apps.json`（缺 `apps` 键）→ 落到 `list.length === 0` 的兜底，报
-     「备份文件里没有任何应用」—— 和**合法空备份**共用一句话，用户分不出是文件坏了还是本来没东西；
-   - `broken-apps-not-array.json`（`apps: 42`）→ 没有类型检查，`for (let i = 0; i < undefined; i++)`
-     一圈都不跑 → **静默报成功**：「没有新数据（这份备份本机都已经有了）」；
-   - `apps: []`（合法空备份）→ 和第一种一样被当成错误拒绝。
+## `real-export.json` 是裁剪过的
 
-   三种得在 R8 2c 里分开（"文件损坏" / "合法但空"），详见贯标声明的偏差表。
-2. **`example-self.json` 是手造的最小样例**（`snapshot` / `manifest` 都是精简过的
-   JSON 字符串），只为走通信封与基本回读；真样例请在设备上导一次盖掉它，并在上面那张表里补日期。
+2026-10-15 在平板模拟器上真导出一次，原件 **2 735 186 字节**
+（sha256 前 16 位 `52ddd6d2f2b69b6c`，文件名 `奁-备份-2026-10-15.json`）：
+其中 1 965 020 字节是附件 base64、752 370 字节是 bundle 正文。入库的这份 **13 644 字节**，
+只把两处**体积**换成了占位符：
+
+| 保留原样 | 换成占位 |
+|---|---|
+| 信封十个字段、`exportedAt` 的真实值、`payload` 的键顺序与三个未知键、每个条目的 `snapshot` 全文、条目级 `futureEntry`、附件的 `id` / `mime` / `bytes` | `assets[].data` → `"…"`；`manifest` / `html` → `"…（N 字符…）"` |
+
+裁剪前先在原件上核过 R6（三方核对 `base64 长度 × 3/4 == bytes`）：两个附件的
+`asset_bundle_17ighb3.js`（419 793 字节）与 `asset_bundle_1gj53ux.js`（1 053 972 字节）**都对上了**。
+要看未裁剪的原件，在设备 Download 目录里，或按上表重跑一次导出。
+
+这条同时是 **R1 的现场证据**：文件名 `奁-备份-2026-10-15.json` —— 中文显示名 + 本机时区当天，
+而信封里 `exportedAt = 2026-10-15T03:42:56.648Z`（UTC，本机 11:42），两者各按各的来。
+
+## R10 往返怎么验
+
+单看导入没意义 —— 透传要**导出去**才算数，步骤：
+
+1. 导入 `r10-unknown.json` → 「这份备份里没有应用」（成功）
+2. 同一页导出 → 打开导出的文件，`payload` 的键应该是 `['apps', 'futureThing', 'note']`；
+   条目级同理（导入 `r10-entry.json` 后再导出），`capsule.app-sample` 应带 `futureEntry`
+
+2026-10-15 实测：两个键都在。**注意顺序**：`apps: []` 那条会走"空备份"早退分支，
+透传是在早退**之前**做的（`harvestPayload()` 紧跟校验、`harvestEntry()` 在循环里），
+别把这次修反了 —— 详见 [`implementation.md`](../implementation.md) 变更记录。
+
+## 逐条失败是什么意思
+
+R8 里「不半量导入」是**应该**项，奁这边登记了偏离：整份文件不做预检，
+**一条记录坏只废这一条，其余照导**，坏的那条在结束语里点名
+（`mixed-one-broken.json` 就是为这条写用例）。理由：预检中止会让一条坏数据废掉整份备份，
+用户一点都拿不回来；点名失败既能拿回好数据，又不至于让坏数据无声消失。
 
 ## 还缺的真样例
 
 | 文件 | 怎么来 | 用来验 |
 |---|---|---|
-| `real-export.json` | 奁 → 导出备份，原样复制进来 | R1–R7、R11（信封、文件名、时间格式都按真实值） |
 | `real-export-2.json` | 同一天再导一次 | 文件名加序号 `(1)`；两份数据等价 |
 
-导出来放进本目录、在表里补一行即可 —— 贯标声明 §4 引用的就是本目录。
+> `example-self.json` 是手造的最小样例（`snapshot` / `manifest` 都是精简过的 JSON 字符串），
+> 只为走通信封与基本回读；`real-export.json` 到位后，信封与文件名以它为准。
