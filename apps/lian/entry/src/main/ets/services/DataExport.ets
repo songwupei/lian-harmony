@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppManifest, AppRegistry } from './AppRegistry';
 import { LocalStore } from './sync/LocalStore';
@@ -13,10 +14,25 @@ import { FileExporter, SaveOutcome } from './FileExporter';
 const TAG: string = 'DataExport';
 const DOMAIN: number = 0x0000;
 
-/** 备份文件顶层的标记。和别的东西区分开，认错了会白导一场 */
-const KIND: string = 'lian-backup';
-/** 备份文件格式版本。读到更大的值说明文件来自更新版本的奁，要拒绝 */
-const BACKUP_FORMAT: number = 1;
+/* ================= 信封（跨应用标准 v1） =================
+ *
+ * 这一段里的常量和字段名**所有应用逐字相同** —— 正本在
+ * `~/harmony/standerds/BACKUP-FORMAT.md`（仓库副本 `docs/BACKUP-FORMAT.md`）。
+ * 换字段名之前先读那份文档的第六节（识别与报错的口径也在那里）。
+ */
+const MAGIC: string = 'songwupei-backup';
+const ENVELOPE: number = 1;
+const APP_ID: string = 'lian';
+const APP_NAME: string = '奁';
+/** payload 的格式 id。**应用自己的事** —— 改数据模型时跟 payloadVersion 一起动 */
+const PAYLOAD_KIND: string = 'lian.snapshot';
+const PAYLOAD_VERSION: number = 1;
+
+/**
+ * 旧信封的标记（≤1.0.4 的 `kind`）。**只读不写** —— 用户网盘里已经躺着
+ * 这种文件了，识别要永远留着；新导出的文件一律走上面那个信封。
+ */
+const LEGACY_KIND: string = 'lian-backup';
 
 export interface ExportOutcome {
   ok: boolean;
@@ -36,14 +52,21 @@ export interface ImportOutcome {
   assets: number;
 }
 
-/** 一个应用的附件字节。base64 是因为桥接/JSON 只能过文本 */
-interface BackupAssetBytes {
+/**
+ * 一个附件。
+ *
+ * `data` 是**标准 base64、不带换行**；`mime` / `bytes`（原始字节数）是给导入端
+ * 三方核对的（base64 长度 × 3/4 应当等于 bytes，见标准 §5）。
+ */
+interface BackupAsset {
   id: string;
+  mime: string;
+  bytes: number;
   data: string;
 }
 
 /**
- * 一个应用在备份文件里的样子。
+ * 一个应用在 payload 里的样子。
  *
  * `snapshot` 是**网盘同步用的那份规范文本**（`canonical()` 的输出），
  * 不是另起一套格式。这样做的理由：
@@ -57,18 +80,67 @@ interface BackupAssetBytes {
  * 换台设备导入时，应用本体和数据一起回去，不用再找原来的 .capsule 文件。
  */
 interface BackupApp {
+  /** 方便人扫一眼文件里有什么；权威的 id 在 snapshot 里，两边必须一致 */
+  appId: string;
+  manifest: string;
+  html: string;
+  snapshot: string;
+  assets: BackupAsset[];
+}
+
+interface BackupPayload {
+  apps: BackupApp[];
+}
+
+/** 新信封（标准 §4）。字段含义见那份文档的表格，这里不重复 */
+interface Envelope {
+  magic: string;
+  envelope: number;
+  app: string;
+  appName: string;
+  appVersion: string;
+  exportedAt: string;
+  device: string;
+  payloadKind: string;
+  payloadVersion: number;
+  payload: BackupPayload;
+}
+
+/* ── 旧信封（≤1.0.4）：assets 只有 id/data，没有 appId/mime/bytes ── */
+interface LegacyAsset {
+  id: string;
+  data: string;
+}
+
+interface LegacyApp {
   snapshot: string;
   manifest: string;
   html: string;
-  assets: BackupAssetBytes[];
+  assets: LegacyAsset[];
 }
 
+/**
+ * 读进来的那份文件。**新老两个形状都挂在这一个 interface 上**：
+ * 先 parse 一次，再看 `magic` 决定按哪边解释。
+ *
+ * 为什么不定义两个 interface 再互相换型：ArkTS 里 `as unknown as` 那种写法
+ * 编译器不喜欢（`arkts-no-as-unknown`），而 parse 两遍纯属浪费。
+ */
 interface BackupFile {
-  kind: string;
-  format: number;
-  exportedAt: string;
-  appVersion: string;
-  apps: BackupApp[];
+  // 新信封
+  magic?: string;
+  envelope?: number;
+  app?: string;
+  appName?: string;
+  appVersion?: string;
+  exportedAt?: string;
+  device?: string;
+  payloadKind?: string;
+  payloadVersion?: number;
+  payload?: BackupPayload;
+  // 旧信封
+  kind?: string;
+  apps?: LegacyApp[];
 }
 
 /** 导入一个应用的结果（内部用） */
@@ -93,6 +165,13 @@ interface AppOutcome {
  * 自用版也带上它 —— 网盘是**同步**（双向、自动、按记录合并），这里是
  * **备份**（手动、一次性、全量）。两件事不互相替代：网盘账号被回收、
  * 或者只想在换机前留一份离线底，靠的都是这个文件。
+ *
+ * ## 文件格式按**跨应用标准 v1** 出（2026-10-15 起）
+ *
+ * 一个应用、一个文件、纯 JSON；信封字段所有应用逐字相同，`payload` 里是
+ * 奁自己的东西。**旧文件永远读得进来**（`kind === "lian-backup"`）——
+ * 用户网盘里躺着的 1.0.4 备份不能因为升级就作废。见文件头的信封常量，
+ * 以及 `~/harmony/standerds/BACKUP-FORMAT.md`。
  *
  * ## 为什么导入是**合并**而不是覆盖
  *
@@ -145,7 +224,7 @@ export class DataExport {
         const manifest: string = this.local.readAppFile(id, 'manifest.json') ?? '';
 
         // 附件字节跟着一起走。墓碑不导 —— 文件里留一条"已删除"的字节没有意义
-        const bytes: BackupAssetBytes[] = [];
+        const bytes: BackupAsset[] = [];
         for (let j = 0; j < snap.assets.length; j++) {
           const a: AssetRow = snap.assets[j];
           if (a.deleted !== 0) {
@@ -157,23 +236,39 @@ export class DataExport {
             hilog.warn(DOMAIN, TAG, '附件没有字节，跳过：%{public}s/%{public}s', id, a.id);
             continue;
           }
-          bytes.push({ id: a.id, data: b64.encodeToStringSync(data) } as BackupAssetBytes);
+          bytes.push({
+            id: a.id,
+            mime: a.mime,
+            // 标准要求带上原始字节数：导入端拿 base64 长度 ×3/4 跟它对
+            bytes: data.length,
+            data: b64.encodeToStringSync(data)
+          } as BackupAsset);
           assetCount++;
         }
 
-        apps.push({ snapshot: canonical(snap), manifest: manifest, html: html,
-          assets: bytes } as BackupApp);
+        apps.push({
+          appId: id,
+          manifest: manifest,
+          html: html,
+          snapshot: canonical(snap),
+          assets: bytes
+        } as BackupApp);
       }
 
-      const payload: BackupFile = {
-        kind: KIND,
-        format: BACKUP_FORMAT,
-        exportedAt: new Date().toISOString(),
+      const env: Envelope = {
+        magic: MAGIC,
+        envelope: ENVELOPE,
+        app: APP_ID,
+        appName: APP_NAME,
         appVersion: appVersion,
-        apps: apps
-      } as BackupFile;
+        exportedAt: new Date().toISOString(),
+        device: deviceName(),
+        payloadKind: PAYLOAD_KIND,
+        payloadVersion: PAYLOAD_VERSION,
+        payload: { apps: apps } as BackupPayload
+      } as Envelope;
 
-      const text: string = JSON.stringify(payload);
+      const text: string = JSON.stringify(env);
       const saved: SaveOutcome = await this.exporter.saveBytes(this.fileName(),
         new util.TextEncoder().encodeInto(text));
       if (!saved.saved) {
@@ -217,6 +312,11 @@ export class DataExport {
    *
    * **先整体解析、再逐应用落地** —— 解析阶段不碰任何本机数据。一份被改坏的
    * 文件应该停在"读不懂"，而不是导进去一半。
+   *
+   * 识别顺序照标准 §6：`magic` 是不是自己人 → 是哪个应用 → payload 认不认识；
+   * 没有 `magic` 的按旧格式（`kind === "lian-backup"`）读。**每一步的提示语
+   * 都要说人话** —— "这是「咿呀毅芽」的备份，请到咿呀毅芽里恢复" 比笼统的
+   * "这不是备份文件"有用得多。
    */
   async importUri(uri: string): Promise<ImportOutcome> {
     let text: string = '';
@@ -229,29 +329,80 @@ export class DataExport {
         apps: 0, rows: 0, assets: 0 } as ImportOutcome;
     }
 
-    let parsed: BackupFile | null = null;
+    let raw: BackupFile | null = null;
     try {
-      parsed = JSON.parse(text) as BackupFile;
+      raw = JSON.parse(text) as BackupFile;
     } catch (err) {
       return { ok: false, msg: '这不是备份文件（内容不是 JSON）',
         apps: 0, rows: 0, assets: 0 } as ImportOutcome;
     }
-    if (parsed === null || parsed.kind !== KIND) {
-      return { ok: false, msg: '这不是奁的备份文件（缺少备份标记）',
+    if (raw === null || typeof raw !== 'object') {
+      return { ok: false, msg: '这不是备份文件（顶层不是对象）',
         apps: 0, rows: 0, assets: 0 } as ImportOutcome;
     }
-    // 缺格式号 —— 和 parseSnapshot 同一条规矩：**不认识就不导**，绝不
-    // "当作旧格式照收"。收错的代价是把一份别的 JSON 当备份往本机写，
-    // 而拒绝的代价只是用户重新选一次文件
-    if (parsed.format === undefined || parsed.format < 1) {
-      return { ok: false, msg: '这不是奁的备份文件（缺少格式版本号）',
+
+    const magic: string = raw.magic === undefined ? '' : raw.magic;
+    let list: BackupApp[] = [];
+
+    if (magic === MAGIC) {
+      // ── 新信封：先认领，再认内容 ──
+      const who: string = raw.app === undefined ? '' : raw.app;
+      const whoName: string = (raw.appName !== undefined && raw.appName.length > 0)
+        ? raw.appName : who;
+      if (who !== APP_ID) {
+        return {
+          ok: false,
+          msg: who.length > 0 ? `这是「${whoName}」的备份，请到${whoName}里恢复`
+            : '这份备份没有写是哪个应用的，本机读不了',
+          apps: 0, rows: 0, assets: 0
+        } as ImportOutcome;
+      }
+      const envelope: number = raw.envelope === undefined ? 0 : raw.envelope;
+      if (envelope < 1) {
+        return { ok: false, msg: '这不是备份文件（缺少信封版本号）',
+          apps: 0, rows: 0, assets: 0 } as ImportOutcome;
+      }
+      if (envelope > ENVELOPE) {
+        return { ok: false, msg: `备份文件来自更新版本的奁（信封 v${envelope}），本机读不了`,
+          apps: 0, rows: 0, assets: 0 } as ImportOutcome;
+      }
+      const kind: string = raw.payloadKind === undefined ? '' : raw.payloadKind;
+      if (kind !== PAYLOAD_KIND) {
+        return { ok: false, msg: `这是奁的备份，但内容格式（${kind}）本机读不了`,
+          apps: 0, rows: 0, assets: 0 } as ImportOutcome;
+      }
+      const pv: number = raw.payloadVersion === undefined ? 0 : raw.payloadVersion;
+      if (pv < 1) {
+        return { ok: false, msg: '这不是备份文件（缺少格式版本号）',
+          apps: 0, rows: 0, assets: 0 } as ImportOutcome;
+      }
+      if (pv > PAYLOAD_VERSION) {
+        return { ok: false, msg: `备份文件来自更新版本的奁（格式 v${pv}），本机读不了`,
+          apps: 0, rows: 0, assets: 0 } as ImportOutcome;
+      }
+      list = (raw.payload === undefined || raw.payload.apps === undefined) ? [] : raw.payload.apps;
+    } else if (raw.kind === LEGACY_KIND) {
+      // ── 旧信封（≤1.0.4）：补齐成同一个形状再走后面的路 ──
+      const legacy: LegacyApp[] = raw.apps === undefined ? [] : raw.apps;
+      for (let i = 0; i < legacy.length; i++) {
+        const a: LegacyApp = legacy[i];
+        const assets: BackupAsset[] = [];
+        const oldAssets: LegacyAsset[] = a.assets === undefined ? [] : a.assets;
+        for (let j = 0; j < oldAssets.length; j++) {
+          // 旧格式没有 mime / bytes —— 置空串和 0（导入端不拿它们做判断）
+          assets.push({ id: oldAssets[j].id, mime: '', bytes: 0,
+            data: oldAssets[j].data } as BackupAsset);
+        }
+        list.push({ appId: '', manifest: a.manifest, html: a.html,
+          snapshot: a.snapshot, assets: assets } as BackupApp);
+      }
+      hilog.info(DOMAIN, TAG, '按旧信封（%{public}s）读入 %{public}d 个应用',
+        LEGACY_KIND, list.length);
+    } else {
+      return { ok: false, msg: '这不是备份文件',
         apps: 0, rows: 0, assets: 0 } as ImportOutcome;
     }
-    if (parsed.format > BACKUP_FORMAT) {
-      return { ok: false, msg: `备份文件来自更新版本的奁（格式 v${parsed.format}），本机读不了`,
-        apps: 0, rows: 0, assets: 0 } as ImportOutcome;
-    }
-    const list: BackupApp[] = parsed.apps === undefined ? [] : parsed.apps;
+
     if (list.length === 0) {
       return { ok: false, msg: '备份文件里没有任何应用', apps: 0, rows: 0, assets: 0 } as ImportOutcome;
     }
@@ -347,10 +498,10 @@ export class DataExport {
       await this.local.applyMeta(id, puts, deletes);
 
       // ── 附件：先落字节 ──
-      const bytesById: Map<string, string> = new Map<string, string>();
-      const incoming: BackupAssetBytes[] = entry.assets === undefined ? [] : entry.assets;
+      const bytesById: Map<string, BackupAsset> = new Map<string, BackupAsset>();
+      const incoming: BackupAsset[] = entry.assets === undefined ? [] : entry.assets;
       for (let i = 0; i < incoming.length; i++) {
-        bytesById.set(incoming[i].id, incoming[i].data);
+        bytesById.set(incoming[i].id, incoming[i]);
       }
       const b64: util.Base64Helper = new util.Base64Helper();
       const localAssets: Map<string, AssetRow> = new Map<string, AssetRow>();
@@ -361,7 +512,6 @@ export class DataExport {
       for (let i = 0; i < remote.assets.length; i++) {
         remoteAssets.set(remote.assets[i].id, remote.assets[i]);
       }
-      let writtenAssets: number = 0;
       for (let i = 0; i < merged.assets.length; i++) {
         const a: AssetRow = merged.assets[i];
         if (a.deleted !== 0) {
@@ -371,8 +521,8 @@ export class DataExport {
           }
           continue;
         }
-        const data: string | undefined = bytesById.get(a.id);
-        if (data === undefined) {
+        const entryBytes: BackupAsset | undefined = bytesById.get(a.id);
+        if (entryBytes === undefined) {
           continue;   // 文件里没有这份字节（本机的行，或旧格式），本机那份照旧
         }
         // 本机缺字节，或者备份里那一版赢了合并（时间戳相同 = 用的是它），才写
@@ -381,8 +531,15 @@ export class DataExport {
         const mineWins: boolean = mine !== undefined && theirs !== undefined
           && mine.updatedAt > theirs.updatedAt;
         if (!this.local.hasAsset(id, a.id) || !mineWins) {
-          this.local.writeAssetBytes(id, a.id, b64.decodeSync(data));
-          writtenAssets++;
+          const data: Uint8Array = b64.decodeSync(entryBytes.data);
+          // 标准里的三方核对：base64 长度 × 3/4 应当等于文件里写的 bytes。
+          // 对不上只记日志 —— 数据本身在 data 里，不值得为一句对不上丢一整条
+          if (entryBytes.bytes > 0 && data.length !== entryBytes.bytes) {
+            hilog.warn(DOMAIN, TAG,
+              '附件字节数与文件声明不符：%{public}s/%{public}s（%{public}d vs %{public}d）',
+              id, a.id, data.length, entryBytes.bytes);
+          }
+          this.local.writeAssetBytes(id, a.id, data);
         }
       }
 
@@ -500,7 +657,7 @@ export class DataExport {
     return out;
   }
 
-  /** 文件名：奁-备份-2026-10-14.json（同一天导两次由系统面板自己加序号） */
+  /** 文件名：奁-备份-2026-10-15.json（同一天导两次由系统面板自己加序号） */
   private fileName(): string {
     const d: Date = new Date();
     return `奁-备份-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
@@ -509,4 +666,16 @@ export class DataExport {
 
 function pad(n: number): string {
   return n < 10 ? `0${n}` : String(n);
+}
+
+/**
+ * 设备名（信封的 `device`，标准 §4 里是可选字段）。
+ * **拿不到就空串** —— 它只是给人看的，不该因为一个可选字段让导出整个失败。
+ */
+function deviceName(): string {
+  try {
+    return deviceInfo.productModel;
+  } catch (err) {
+    return '';
+  }
 }
