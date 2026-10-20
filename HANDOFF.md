@@ -33,14 +33,14 @@ source ~/harmony/env.sh
 hdc tconn 192.168.43.1:<手机无线调试显示的端口号>
 
 # 3. 编译 + 签名 + 装机 + 启动（自用调试包；在 harmony 分支上）
-cd /home/songwp/NutstoreFiles/2-Code/lian-app/apps/lian
+cd /home/songwp/harmony/apps/lian/source/apps/lian
 ./tools/build-and-sign.sh --install
 
 # 3'. 提审包（在 harmony-market 分支上）：发布签名 + 两道产物自查
 ./tools/build-and-sign.sh --release
 
 # 4. 自动化验证（不需要设备）
-cd /home/songwp/NutstoreFiles/2-Code/lian-app
+cd /home/songwp/harmony/apps/lian/source
 node tools/verify-sql-design.mjs      # 35 项断言，应全绿
 ```
 
@@ -229,7 +229,7 @@ lian-app/
 偏离记录 —— 是个很好的初始提交点。建议：
 
 ```bash
-cd /home/songwp/NutstoreFiles/2-Code/lian-app
+cd /home/songwp/harmony/apps/lian/source
 git init && git add -A && git commit -m "奁容器最小闭环"
 ```
 

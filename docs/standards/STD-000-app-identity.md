@@ -33,11 +33,14 @@
 
 | `SLUG` | 显示名 | `BUNDLE` | 源码仓库 | 工程根 | 应用声明 |
 |---|---|---|---|---|---|
-| `lian` | 奁 | `com.songwupei.lian` | `~/NutstoreFiles/2-Code/lian-app` | `apps/lian` | `~/harmony/apps/lian/app.conf` |
-| `yiyayiya` | 咿呀毅芽 | `com.songwupei.habitracetrack` | `~/NutstoreFiles/projects/habit-racetrack-harmony` | `.` | `~/harmony/apps/yiyayiya/app.conf` |
-| `zimiao` | 字苗 | `com.songwupei.zimiao` | `~/NutstoreFiles/2-Code/zimiao-harmony` | `.` | `~/harmony/apps/zimiao/app.conf` |
+| `lian` | 奁 | `com.songwupei.lian` | `~/harmony/apps/lian/source` | `apps/lian` | `~/harmony/apps/lian/app.conf` |
+| `yiyayiya` | 咿呀毅芽 | `com.songwupei.habitracetrack` | `~/harmony/apps/yiyayiya/source`（另有 `source-market` / `source-web`） | `.` | `~/harmony/apps/yiyayiya/app.conf` |
+| `zimiao` | 字苗 | `com.songwupei.zimiao` | `~/harmony/apps/zimiao/source` | `.` | `~/harmony/apps/zimiao/app.conf` |
 
-`工程根` 是相对源码仓库的路径（`release.sh` / `store-check.sh` 用它定位工程）。
+`工程根` 是相对源码目录的路径（`release.sh` / `store-check.sh` 用它定位工程）。
+
+源码目录 2026-10-20 已从坚果云整体迁入各 `apps/<slug>/` 下，跨机同步改走
+Codeberg（`git push` / `git pull`）；Syncthing 仍有意排除这些目录。
 
 > 咿呀毅芽就是「名字和工程名不一样」的例子：`SLUG=yiyayiya`，仓库叫 `habit-racetrack-harmony`，
 > `BUNDLE` 里却是 `habitracetrack`。查东西时两套名字都要想到 —— 这张表就是为这个存在的。
@@ -47,3 +50,4 @@
 | 日期 | 文档版本 | 改了什么 | 为什么 |
 |---|---|---|---|
 | 2026-10-15 | 1.0 | 建标准：先收编三个应用的既有习惯，未新增约束 | 「机器标识 vs 显示名」这条来自 STD-001 评审第 1 条（`payloadKind` 曾误用中文显示名），抽成通则放到这里 |
+| 2026-10-20 | 1.1 | 注册表源码路径从坚果云改为 `~/harmony/apps/<slug>/source` | 源码整体迁入工作区，跨机同步改走 Codeberg |

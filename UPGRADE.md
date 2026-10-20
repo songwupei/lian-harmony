@@ -19,7 +19,7 @@
 source ~/harmony/env.sh                      # hdc / hvigorw / ohpm / JDK 都在这条 PATH 里
 hdc list targets                             # 没设备就先连：hdc tconn 192.168.43.1:<端口>（见 §4.1）
 
-cd ~/NutstoreFiles/2-Code/lian-app/apps/lian
+cd ~/harmony/apps/lian/source/apps/lian
 ./tools/build-and-sign.sh --install          # 编译 → 签名 → 验签 → hdc install -r → 启动
 ```
 

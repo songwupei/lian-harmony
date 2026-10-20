@@ -4,7 +4,7 @@
 
 ## 为什么不能直接用现有的 habit 那套
 
-`~/Projects/habit-racetrack-harmony/signature/` 里的材料**签不了奁**：
+`~/harmony/apps/yiyayiya/source/signature/` 里的材料**签不了奁**：
 
 - `.p12` / `.cer`（开发者证书）是**账号级**的，可以复用
 - `.p7b`（profile）是**按 bundleName 绑定**的。解开 habit-debug.p7b 看：
@@ -23,7 +23,7 @@
 ### 1. 复用开发者证书
 
 ```bash
-H=~/NutstoreFiles/projects/habit-racetrack-harmony/signature
+H=~/harmony/apps/yiyayiya/source/signature
 cp "$H/habit-debug.p12" signature/lian-debug.p12
 cp "$H/habit-debug.cer" signature/lian-debug.cer
 cp "$H/password.txt"    signature/password.txt
