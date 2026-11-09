@@ -5,7 +5,7 @@
 
 | 标准 | 文档版本 | wire | 内容指纹 | 正本 |
 |---|---|---|---|---|
-| STD-000 · 应用身份与命名 | 1.1 | 不适用 | `1a2086ca` | `~/harmony/standards/STD-000-app-identity.md` |
+| STD-000 · 应用身份与命名 | 1.1 | 不适用 | `086e728f` | `~/harmony/standards/STD-000-app-identity.md` |
 | STD-001 · 备份文件格式（跨应用） | 1.2 | 1 | `10bfd190` | `~/harmony/standards/STD-001-backup-format.md` |
 
 刷新：`bash ~/harmony/standards/tools/sync-standards.sh`　

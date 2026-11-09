@@ -42,7 +42,8 @@
 源码目录 2026-10-20 已从坚果云整体迁入各 `apps/<slug>/` 下，跨机同步改走
 Codeberg（`git push` / `git pull`）；Syncthing 仍有意排除这些目录。
 
-咿呀毅芽另有 `source-market`（`harmony-market` 分支的 worktree）和 `source-web`（网页版）。
+咿呀毅芽另有 `source-web`（网页版）。`source-market`（`harmony-market` 1.0.10
+回退线）已于 2026-11-03 退役，源码保留在 tag `harmony-market-1.0.10-final`。
 
 > 咿呀毅芽就是「名字和工程名不一样」的例子：`SLUG=yiyayiya`，仓库叫 `habit-racetrack-harmony`，
 > `BUNDLE` 里却是 `habitracetrack`。查东西时两套名字都要想到 —— 这张表就是为这个存在的。
