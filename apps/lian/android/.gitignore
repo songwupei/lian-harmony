@@ -1,0 +1,20 @@
+.gradle/
+build/
+dist/
+.android-home/
+local.properties
+keystore.properties
+*.iml
+.idea/
+app/src/main/assets/v1/design-system.css
+app/src/main/assets/v1/capsule-shim.js
+app/src/main/assets/privacy.md
+
+# 本地验收产物
+shot*.png
+local*.db
+.tmp/
+
+# 根目录下的验收截图/临时库
+/*.png
+/*.db

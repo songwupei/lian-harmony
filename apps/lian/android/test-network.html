@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="capsule-api-version" content="1">
+<title>联网开关自检</title>
+<style>
+  body { font: 14px/1.7 system-ui, sans-serif; margin: 0; padding: 20px; background: #f7f2ea; color: #2b1f18; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  #out { background: #fff; border: 1px solid #e6dccc; border-radius: 8px; padding: 14px; font-size: 13px; }
+  .ok { color: #1c7c3a; } .bad { color: #b8442e; }
+</style>
+</head>
+<body>
+<h1>联网开关自检</h1>
+<div id="out">正在试…</div>
+<script>
+(async function () {
+  var out = document.getElementById('out');
+  // no-cors：网络被放行时返回 opaque 响应；被 CSP/容器拦住时 reject。
+  try {
+    var r = await fetch('http://10.0.2.2:8099/', { mode: 'no-cors' });
+    out.textContent = 'NETWORK ALLOWED · type=' + r.type + ' status=' + r.status;
+    out.className = 'ok';
+    document.documentElement.setAttribute('data-net', 'allowed');
+  } catch (e) {
+    out.textContent = 'NETWORK BLOCKED · ' + e.message;
+    out.className = 'bad';
+    document.documentElement.setAttribute('data-net', 'blocked');
+  }
+})();
+</script>
+</body>
+</html>

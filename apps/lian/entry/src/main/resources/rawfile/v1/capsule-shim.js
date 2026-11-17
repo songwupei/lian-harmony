@@ -416,7 +416,9 @@
        * 立刻可用对 <img src> 很重要（渲染时机不能等 Promise）。
        */
       getUrl: function (assetId) {
-        return 'lian://asset/' + assetId;
+        // 资源基址由宿主注入：鸿蒙是 lian://asset/，Android 是
+        // https://lian.local/asset/。垫片本身不绑平台。
+        return (window.__capsuleAssetBase || 'lian://asset/') + assetId;
       },
 
       /** 资产的元数据（不含二进制）。不存在时返回 null。 */
@@ -527,7 +529,9 @@
        */
       getInfo: function () {
         try {
-          return JSON.parse(bridge.infoSync());
+          var raw = JSON.parse(bridge.infoSync());
+          // 宿主可能直接给数据，也可能套一层 {ok,data} 信封 —— 两种都收。
+          return (raw && raw.ok === true && raw.data) ? raw.data : raw;
         } catch (e) {
           return { appId: null, apiVersion: API_VERSION };
         }
