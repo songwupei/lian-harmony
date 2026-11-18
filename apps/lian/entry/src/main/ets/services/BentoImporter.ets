@@ -171,7 +171,9 @@ export class BentoImporter {
       description: humanSize(html.length),
       format: AppFormat.BENTO,
       importedAt: nowIso(),
-      contentHash: contentHash(html)
+      contentHash: contentHash(html),
+      // 用户手动导入的文件，不是随包示例；清退逻辑不能碰
+      origin: 'user'
     }, null, 2));
 
     hilog.info(0x0000, TAG, '%{public}s %{public}s → %{public}s (%{public}d 字节)',

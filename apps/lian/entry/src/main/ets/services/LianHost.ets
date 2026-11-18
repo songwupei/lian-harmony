@@ -89,7 +89,7 @@ export class LianHost {
     this.bento = new BentoImporter(context, this.appRegistry);
     this.html = new HtmlImporter(context, this.appRegistry);
     this.opener = new FileOpener(context, this.importer, this.bento, this.html);
-    this.bentoUpdate = new BentoUpdater(this.appRegistry);
+    this.bentoUpdate = new BentoUpdater(this.appRegistry, this.appContext());
     this.exporter = new FileExporter(context);
     this.packager = new CapsuleExporter(context, this.appRegistry, this.rdb);
     // 同步配置。**必须在任何 load/save 之前** —— 它自己会检查并抛异常，
@@ -259,8 +259,9 @@ export class LianHost {
   /**
    * 本机数据备份（导出 / 从文件导入）。**不经过网络**。
    *
-   * 市场版（`Cap.ONLINE = false`）里这是数据唯一的搬迁通道，
-   * 自用版里它和网盘同步并存 —— 各自的意义见 `DataExport` 的类注释。
+   * 纯本地回退线（`Cap.ONLINE = false`）里这是数据唯一的搬迁通道；
+   * 1.1.0 起的市场版和自用版里它和网盘同步并存 —— 各自的意义见
+   * `DataExport` 的类注释。
    */
   dataExport(): DataExport {
     if (this.backup === null) {
@@ -277,13 +278,15 @@ export class LianHost {
     }
     // 应用名传给桥接：导出时 H5 报"没有标题"，容器这边有 —— 见 betterName
     let name: string = '';
+    let format: string = '';
     if (this.appRegistry !== null) {
       const m: AppManifest | null = this.appRegistry.readManifest(appId);
       if (m !== null) {
         name = m.name;
+        format = m.format;
       }
     }
     return new CapsuleBridge(appId, this.rdb, this.collections, this.assets,
-      this.meta, this.localStore, this.exporter, name);
+      this.meta, this.localStore, this.exporter, name, format, this.bentoUpdater());
   }
 }

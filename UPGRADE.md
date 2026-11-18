@@ -110,6 +110,13 @@ bin/store-check.sh lian                              # 提审材料自查（图�
 - 审核材料在 `~/harmony/apps/lian/store/`：`listing.md` §八是审核账号材料，
   **不上网、不进仓库**；隐私政策改 `store/privacy.md` 后要跑
   `bin/build-pages.sh`，否则网页和 Markdown 会漂移
+- **1.1.0 起市场版是联网版**（默认本地 + 可选网盘同步），按联网应用备案：
+  - 备案号下来后只改 `apps/lian/entry/src/main/ets/services/Beian.ets`
+    的 `BEIAN_NO`；「设置 → 关于」和隐私节会自动带出
+  - `app.conf` 的 `CMD_MARKET` 带 `--require-beian`：备案号空串时
+    `bin/release.sh lian market` 会拒绝出包（这是有意的）
+  - 包内必须有 `ohos.permission.INTERNET`，闸门会查产物；纯本地
+    `harmony-market` 分支上出包会被拒绝
 
 ## 五、构建环境要点
 
@@ -136,8 +143,12 @@ source ~/harmony/env.sh
    还是"装的还是上一版"
 3. 进一个应用点两下 → 强杀重开 → 状态是新写的，不是回退
 4. 升级专查：HiLog 里 `RetiredSamples` 的输出；`lian.db` 里老数据还在
-5. 不需要设备的回归：`node tools/verify-sql-design.mjs`（35 项断言）
+5. 不需要设备的回归：`node tools/verify-sql-design.mjs`（35 项断言）与
+   `node tools/verify-sync-merge.mjs`（65 项）
 6. 跑日报的那台手机：确认「班级群日报」还在、能打开、数据在（容器升级不动它）
+7. **1.1.0 升级专查**：从 1.0.5 盖装 1.1.0，首启应出现一次「隐私政策更新」
+   （同意并继续 / 仅使用本地功能）；同意后不再出现。设置 →「关于」里
+   备案号填了才出现，点击能打开工信部备案系统
 
 ## 七、构建前的例行检查：这个仓库在坚果云同步目录里
 

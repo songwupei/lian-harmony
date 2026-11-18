@@ -128,6 +128,17 @@ export class RetiredSamples {
         hilog.warn(0x0000, TAG,
           'id %{public}s 上的应用叫「%{public}s」而不是「%{public}s」—— 像是用户自己导入的，跳过',
           s.appId, m.name, s.name);
+      } else if (m !== null && m.origin === 'user') {
+        /*
+         * 同名、但 manifest 明确标了用户导入 —— 这是用户自己的应用，不是
+         * 当年随包的测试示例。**不能清。**
+         *
+         * 电梯游戏就是这一类：它曾经是 1.0.0 的随包示例，但用户后来自己
+         * 导入并长期在玩。没有这条判断的话，只能靠一次性旗标兜底，而
+         * 换机/恢复备份时旗标是空的，应用会被当成测试数据再清一次。
+         */
+        hilog.info(0x0000, TAG,
+          '「%{public}s」是用户导入的（origin=user），保留', m.name);
       } else if (m !== null) {
         try {
           if (registry.remove(s.appId)) {

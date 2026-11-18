@@ -7,6 +7,8 @@ import { AssetApi } from './AssetApi';
 import { MetaApi } from './MetaApi';
 import { LocalStorageApi } from './LocalStorageApi';
 import { FileExporter, SaveOutcome } from '../services/FileExporter';
+import { BentoUpdater } from '../services/BentoUpdater';
+import { AppFormat } from '../services/AppRegistry';
 
 /**
  * 结果送达函数：由宿主注入，负责把结果送回 H5。
@@ -20,6 +22,12 @@ interface SaveRequest {
   name?: string;
   mime?: string;
   data?: string;
+}
+
+/** Bento 文档内更新：垫片从下载到的完整文档里抽出的运行时块。 */
+interface BentoApplyRequest {
+  rt?: string;
+  css?: string;
 }
 
 /**
@@ -56,13 +64,18 @@ export class CapsuleBridge {
   private exporter: FileExporter;
   /** 应用显示名。导出时用来顶替 H5 给的占位名，见 betterName。 */
   private appName: string;
+  /** 应用格式；Bento 文档内更新要靠它判断 */
+  private format: string;
+  /** Bento 运行时原地替换；只对 BENTO 应用有效 */
+  private bentoUpdater: BentoUpdater;
   private db: RdbManager;
   /** 宿主注入。默认丢弃，避免未接线时抛异常掩盖真正的错误。 */
   private delivery: Delivery = (_id: string, _json: string): void => {};
 
   constructor(appId: string, db: RdbManager, collections: CollectionApi,
     assets: AssetApi, meta: MetaApi, localStore: LocalStorageApi,
-    exporter: FileExporter, appName: string) {
+    exporter: FileExporter, appName: string, format: string,
+    bentoUpdater: BentoUpdater) {
     this.appId = appId;
     this.db = db;
     this.collections = collections;
@@ -71,6 +84,8 @@ export class CapsuleBridge {
     this.localStore = localStore;
     this.exporter = exporter;
     this.appName = appName;
+    this.format = format;
+    this.bentoUpdater = bentoUpdater;
   }
 
   /** 由 AppRunner 在注册前调用，接上回传通道。 */
@@ -192,6 +207,47 @@ export class CapsuleBridge {
   }
 
   /**
+   * Bento 文档内更新：垫片把新运行时块交进来，原地写回当前文档。
+   *
+   * payload: `{ rt, css }`，两个都是完整的 `<script ...>...</script>` 块。
+   * 只换运行时，不碰 #bento-doc —— 文档内容由容器侧校验后原样保留。
+   */
+  bentoApplyRuntime(payload: string, callbackId: string): void {
+    this.dispatch(callbackId, this.doApplyBento(payload));
+  }
+
+  private async doApplyBento(payload: string): Promise<string> {
+    if (this.format !== AppFormat.BENTO) {
+      return fail('bad_request', '这个应用不是 Bento 文档');
+    }
+    let rt: string = '';
+    let css: string = '';
+    try {
+      const req: BentoApplyRequest = JSON.parse(payload) as BentoApplyRequest;
+      if (req.rt !== undefined && req.rt !== null) {
+        rt = req.rt;
+      }
+      if (req.css !== undefined && req.css !== null) {
+        css = req.css;
+      }
+    } catch (err) {
+      return fail('bad_request', 'bentoApplyRuntime 的 payload 解析不了');
+    }
+    if (rt.length === 0) {
+      return fail('bad_request', 'bentoApplyRuntime 没有运行时块');
+    }
+    // 运行时块正常约 700KB；给一个上限，避免异常页面把整份文档塞进来
+    if (rt.length > 2 * 1024 * 1024 || css.length > 2 * 1024 * 1024) {
+      return fail('bad_request', '运行时块过大');
+    }
+    const r = await this.bentoUpdater.applyRuntime(this.appId, rt, css);
+    if (!r.ok) {
+      return fail('update_failed', r.message);
+    }
+    return ok(JSON.stringify(r));
+  }
+
+  /**
    * H5 给的**占位**文件名换成容器知道的名字。
    *
    * bento 传的是 `Untitled.bento.html` —— 它是自包含文档，标题存在文档数据里，
@@ -267,7 +323,17 @@ export class CapsuleBridge {
 
   /** 基础信息，垫片用它填 `window.capsule.native.getInfo()`。同步的，不需要回调。 */
   infoSync(): string {
-    return ok(JSON.stringify({ appId: this.appId, apiVersion: 1 }));
+    let runtimeSize: number = 0;
+    if (this.format === AppFormat.BENTO) {
+      // 读 data-len，不读整份文档；垫片用它判断"这是更新还是普通另存为"
+      runtimeSize = this.bentoUpdater.runtimeSize(this.appId);
+    }
+    return ok(JSON.stringify({
+      appId: this.appId,
+      apiVersion: 1,
+      format: this.format,
+      bentoRuntimeSize: runtimeSize
+    }));
   }
 
   /**
@@ -394,7 +460,7 @@ export const BRIDGE_SYNC_METHODS: string[] = [
   'assetDelete', 'assetDeleteAll',
   'metaGetAll', 'metaSet', 'metaRemove', 'metaInjectUi',
   'lsSet', 'lsRemove', 'lsClear',
-  'fileSave',
+  'fileSave', 'bentoApplyRuntime',
   'infoSync', 'diagnostics', 'pageError',
   'syncIsConfigured', 'syncExport', 'syncList', 'syncImport', 'peerSend'
 ];

@@ -152,7 +152,20 @@ export class FileOpener {
     // 普通 HTML。**不要求它声明 capsule-api-version** —— 一个不知道容器的
     // 网页在奁里照样能跑（奁就是个浏览器），只是拿不到 window.capsule。
     // 要求先声明等于要求用户先知道这个约定。
+    //
+    // 但 `.html` 里也可能是一份被下载器改了名的 bento 文档：浏览器/微信
+    // 转存常把 `.bento.html` 存成 `.html`，只按扩展名会把它当普通网页导入，
+    // 于是没有「更新运行时」菜单。这里先嗅 16KB，看到
+    // `application/bento+json` 就按 BENTO 走；普通网页只多读 16KB。
     if (lower.endsWith('.html') || lower.endsWith('.htm')) {
+      try {
+        const head: string = await this.readHead(uri);
+        if (head.indexOf('application/bento+json') >= 0) {
+          return AppFormat.BENTO;
+        }
+      } catch (err) {
+        hilog.error(0x0000, TAG, 'HTML 嗅探失败: %{public}s', JSON.stringify(err));
+      }
       return AppFormat.HTML;
     }
     try {

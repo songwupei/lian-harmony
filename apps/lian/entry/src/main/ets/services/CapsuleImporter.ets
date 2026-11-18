@@ -212,7 +212,7 @@ export class CapsuleImporter {
       hilog.info(0x0000, TAG,
         '路径: filesDir=%{public}s | databaseDir=%{public}s | scratch=%{public}s',
         this.context.filesDir, this.context.databaseDir, scratch);
-      return await this.importStaged(scratch, displayGuess, `随包示例 ${name}`);
+      return await this.importStaged(scratch, displayGuess, `随包示例 ${name}`, true);
     } catch (err) {
       hilog.error(0x0000, TAG, '导入随包示例失败 %{public}s: %{public}s',
         name, JSON.stringify(err));
@@ -233,7 +233,7 @@ export class CapsuleImporter {
       // 不用 fs.copyFile —— 来源可能是选择器给的 URI（file://docs/...），
       // copyFile 是否接受 URI 取决于版本；open+read+write 在所有情况下都成立
       copyInto(capsulePath, scratch);
-      return await this.importStaged(scratch, displayGuess, fileName);
+      return await this.importStaged(scratch, displayGuess, fileName, false);
     } catch (err) {
       hilog.error(0x0000, TAG, '导入失败 %{public}s: %{public}s', fileName, JSON.stringify(err));
       return { ok: false, appId: '', name: displayGuess,
@@ -273,7 +273,7 @@ export class CapsuleImporter {
 
   /** 打开已经放到 scratch 里的 .capsule，读出来并落地。 */
   private async importStaged(scratch: string, displayGuess: string,
-    sourceLabel: string): Promise<ImportOutcome> {
+    sourceLabel: string, isSample: boolean): Promise<ImportOutcome> {
     let store: relationalStore.RdbStore | null = null;
     try {
       /**
@@ -340,7 +340,12 @@ export class CapsuleImporter {
          * 升版本号的话，版本号那条路会把新代码永远挡在云端之外（相册那个
          * 示例就这么中过一次，内容从 7460 字节变成 8026，版本还是 1.0.0）。
          */
-        contentHash: contentHash(html)
+        contentHash: contentHash(html),
+        /*
+         * 来源。RetiredSamples 只清 `sample`/空串（老目录），
+         * 用户自己导入的同名应用（比如电梯游戏）不会被当成测试数据清掉。
+         */
+        origin: isSample ? 'sample' : 'user'
       }, null, 2));
 
       /*

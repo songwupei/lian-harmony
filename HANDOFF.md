@@ -17,13 +17,15 @@
 
 ## 一、怎么恢复工作
 
-**分支**（2026-10-14 起，和咿呀毅芽同一套）：`harmony` 是自用主线，
-`main` 留在原地没动；`harmony-market` 是提审分支 —— 纯本地单机（没有网盘
-同步、没有「更新运行时」、不声明 INTERNET），数据搬迁走「设置 → 数据备份」。
-两分支的代码差异只有 `services/Cap.ets` 里的 `ONLINE`（外加 `module.json5`
-的权限声明）。日常在 `harmony` 上改、提交，提审前 `git merge harmony` 到
-market 分支。**提审包必须在 market 分支出** —— `--release` 会自己检查，
-自用分支上直接被拒绝（理由见 `replay/1.0.4.md`）。
+**分支**（2026-11-10 起，1.1.0 口径）：`harmony` 是唯一维护线 ——
+**自用 + 市场**，`services/Cap.ets` 的 `ONLINE = true`：默认本地存储，
+用户主动配置 WebDAV 后才联网；市场版按「联网应用（含用户自配网盘同步）」
+申报 APP 备案。`harmony-market` 是 1.0.5 的**纯本地回退线**，已退役，
+不再合并、不再用于出市场包；`main` 留在原地没动。
+
+**提审包从 `harmony` 出**，正式提审走 `--release --require-beian`；
+`services/Beian.ets` 的备案号空着会被闸门拒绝。1.0.4 的教训见
+`replay/1.0.4.md`，1.1.0 的做法见 `TODO.md` 的 1.1.0 一节。
 
 ```bash
 # 1. 环境
@@ -36,8 +38,8 @@ hdc tconn 192.168.43.1:<手机无线调试显示的端口号>
 cd /home/songwp/harmony/apps/lian/source/apps/lian
 ./tools/build-and-sign.sh --install
 
-# 3'. 提审包（在 harmony-market 分支上）：发布签名 + 两道产物自查
-./tools/build-and-sign.sh --release
+# 3'. 提审包（在 harmony 上）：发布签名 + 产物自查 + 备案号闸门
+./tools/build-and-sign.sh --release --require-beian
 
 # 4. 自动化验证（不需要设备）
 cd /home/songwp/harmony/apps/lian/source

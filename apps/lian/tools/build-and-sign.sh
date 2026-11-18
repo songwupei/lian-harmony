@@ -5,15 +5,24 @@
 # （要用 DevEco 生成的 material 目录去解密），命令行环境下产生不了那个东西。
 # hap-sign-tool 是 SDK 自带的官方签名工具，直接用它更清楚。
 #
-#   tools/build-and-sign.sh            编译并签名（调试）
-#   tools/build-and-sign.sh --install  顺便装到连着的手上
-#   tools/build-and-sign.sh --release  出**发布版**（release 编译 + release 签名）
-#   tools/build-and-sign.sh --unsigned 只编译，不签名
+#   tools/build-and-sign.sh                    编译并签名（调试）
+#   tools/build-and-sign.sh --install          顺便装到连着的手上
+#   tools/build-and-sign.sh --release          出**发布版**（release 编译 + release 签名）
+#   tools/build-and-sign.sh --release --require-beian
+#                                              正式提审：备案号没填就拒绝出包
+#   tools/build-and-sign.sh --unsigned         只编译，不签名
 #
-# **`--release` 是提审入口，两道闸门在这里**：源码里 Cap.ets 的 ONLINE 必须
-# 是 false（市场分支），产物里不能有 INTERNET 权限、不能有 rawfile/samples/。
-# 自用版分支上跑 `--release` 会被拒绝 —— 原因见 replay/1.0.4.md，那是一条
-# 已经付过一次代价的规矩。
+# **`--release` 是提审入口，闸门在这里**：
+#
+#   1. 源码里 Cap.ets 的 ONLINE 必须是 true —— 1.1.0 起市场版是**联网版**
+#      （默认本地 + 可选网盘同步），按联网应用申报备案。纯本地的
+#      harmony-market 是 1.0.5 回退线，2026-11-10 起不再用于出包。
+#   2. 产物里必须有 ohos.permission.INTERNET —— 联网版市场包必须有它；
+#      同时不能有 rawfile/samples/（随包示例 1.0.5 起退出）。
+#   3. `--require-beian` 时 services/Beian.ets 的 BEIAN_NO 不能是空串。
+#
+# 这些闸门都是"已经付过一次代价的规矩"：1.0.4 因为按单机申报却带联网入口
+# 被打回（replay/1.0.4.md），1.0.6 的咿呀毅芽把真实数据打进了提审包。
 #
 # 两种签名的区别：
 #
@@ -37,30 +46,49 @@ BUNDLE="com.songwupei.lian"
 
 MODE="debug"
 INSTALL=""
+REQUIRE_BEIAN=""
 
-case "${1:-}" in
-  --unsigned) MODE="unsigned" ;;
-  --install)  INSTALL="yes" ;;
-  --release)  MODE="release" ;;
-  "")         ;;
-  *) echo "未知参数：$1"; echo "用法见文件头的注释"; exit 1 ;;
-esac
+for arg in "$@"; do
+  case "$arg" in
+    --unsigned)      MODE="unsigned" ;;
+    --install)       INSTALL="yes" ;;
+    --release)       MODE="release" ;;
+    --require-beian) REQUIRE_BEIAN="yes" ;;
+    *) echo "未知参数：$arg"; echo "用法见文件头的注释"; exit 1 ;;
+  esac
+done
 
-# ── 分支闸门：提审包只能从 harmony-market 分支出 ──────────────────────────
+# ── 分支闸门：提审包只能从联网版分支出 ────────────────────────────────────
 #
-# 市场版（提审包）是**纯本地单机**：没有「网盘同步」入口、没有「更新运行时」、
-# 不声明 INTERNET 权限，数据搬迁走「数据备份 → 导出 / 导入」。这条差异是
-# services/Cap.ets 里的一个常量（ONLINE），市场分支上是 false。
+# 1.1.0 起市场版 = 联网版：默认本地存储，用户主动配置 WebDAV 后才联网；
+# 按「联网应用（含用户自配网盘同步）」申报，所以包内必须有 INTERNET。
+# 纯本地的 harmony-market 是 1.0.5 回退线，2026-11-10 起不再用于出市场包。
 #
-# 在自用版分支（ONLINE=true）上出提审包，等于把一个带网盘入口的包送去审核 ——
-# 审核员断网点「测试连接」用不了，1.0.4 已经因此被打回过一次
-# （见 replay/1.0.4.md）。所以这里**硬拦**，不靠人记得切分支。
+# 在 ONLINE=false 的纯本地分支上出提审包，等于送一个"没有网盘功能"的包
+# 去对一份"有可选网盘同步"的备案 —— 功能和申报对不上。这里硬拦。
 CAP_FILE="entry/src/main/ets/services/Cap.ets"
 if [ "$MODE" = "release" ]; then
-  if grep -qE "ONLINE\s*:\s*boolean\s*=\s*true" "$CAP_FILE"; then
-    echo "✗ 当前分支是自用版（$CAP_FILE 里 ONLINE = true）：提审包会带上「网盘同步」。" >&2
-    echo "  提审包请在 harmony-market 分支构建（那边的 Cap.ets 是 false）。" >&2
+  if ! grep -qE "ONLINE\s*:\s*boolean\s*=\s*true" "$CAP_FILE"; then
+    echo "✗ 当前分支是纯本地回退线（$CAP_FILE 里 ONLINE = false）：出的是没有网盘同步的包。" >&2
+    echo "  1.1.0 起市场包请从 harmony 分支构建（那边的 Cap.ets 是 true）。" >&2
+    echo "  纯本地 harmony-market 是 1.0.5 的回退线，已不再用于提审。" >&2
     exit 1
+  fi
+
+  # ── 备案号闸门（只拦正式提审）──────────────────────────────────────────
+  #
+  # 备案的硬要求：备案成功后 App 里要在显著位置标注备案编号。位置在
+  # services/Beian.ets（只此一处），填了「设置 → 关于」和隐私节才出现。
+  # 内部测试包可以先空着；正式提审加 --require-beian，空串直接拒绝出包。
+  BEIAN_FILE="entry/src/main/ets/services/Beian.ets"
+  if grep -qE "BEIAN_NO\s*:\s*string\s*=\s*''" "$BEIAN_FILE"; then
+    if [ "$REQUIRE_BEIAN" = "yes" ]; then
+      echo "✗ 备案号还没填：在 $BEIAN_FILE 里填 BEIAN_NO 再出正式包。" >&2
+      exit 1
+    fi
+    echo "==> 注意：BEIAN_NO 还是空串（内部测试包可以；正式提审加 --require-beian）"
+  else
+    echo "==> 备案号已填"
   fi
 fi
 
@@ -231,25 +259,27 @@ rm -rf "$VERIFY_TMP"
 
 ls -lh "$OUT_SIGNED"
 
-# ── 提审包自查：市场版的两条硬要求，在**产物**上再验一次 ──────────────────
+# ── 提审包自查：联网版市场包的两条硬要求，在**产物**上再验一次 ────────────
 #
-# 上面那道闸门查的是源码（ONLINE=false、模块里没有 INTERNET）。这里查的是
-# 真的打出来的那个 hap —— 源码全对、产物不对是可能的：`module.json5` 改了
-# 但没提交、或者构建缓存拿的是旧模块描述。**这两个错误都不会让任何一步失败**，
-# 只有把包拆开看才发现，而那时候包已经在审核手里了。
+# 上面那道闸门查的是源码（ONLINE=true、Beian 非空）。这里查的是真的打出来的
+# 那个 hap —— 源码全对、产物不对是可能的：`module.json5` 改了但没提交、或者
+# 构建缓存拿的是旧模块描述。**这两个错误都不会让任何一步失败**，只有把包拆开
+# 看才发现，而那时候包已经在审核手里了。
 #
-#   1. 模块里不能有 ohos.permission.INTERNET —— 市场版是纯本地单机
+#   1. 模块里**必须有** ohos.permission.INTERNET —— 1.1.0 起市场版是联网版
+#      （默认本地 + 可选网盘同步），按联网应用备案；没有它，用户配了网盘也
+#      连不出去，和备案口径对不上
 #   2. 包里不能有 rawfile/samples/ —— 随包示例 1.0.5 起整体退出
 #      （两个原因：审核把内置示例当"测试数据"打过两轮；市场版是容器，
 #       开箱体验靠用户自己导入，不靠预置）
 if [ "$MODE" = "release" ]; then
-  echo "==> 自查：提审包是纯本地单机"
+  echo "==> 自查：提审包是联网版"
   FAIL=0
   if unzip -p "$OUT_SIGNED" module.json 2>/dev/null | grep -q "ohos.permission.INTERNET"; then
-    echo "!! 模块里声明了 INTERNET 权限 —— 市场版必须是纯本地，去掉它再出包。" >&2
-    FAIL=1
+    echo "   ✓ module.json 有 INTERNET 权限"
   else
-    echo "   ✓ module.json 没有 INTERNET 权限"
+    echo "!! 模块里没有 INTERNET 权限 —— 联网版市场包必须有它，检查 module.json5。" >&2
+    FAIL=1
   fi
   if unzip -l "$OUT_SIGNED" 2>/dev/null | grep -q "resources/rawfile/samples/"; then
     echo "!! 包里还有 rawfile/samples/ —— 1.0.5 起随包示例整体退出，别让它回来。" >&2

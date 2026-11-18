@@ -31,9 +31,23 @@
     // （services/DataExport）。**samples/ 三个随包示例整个退出随包**，
     // 对应的 appId 进 RetiredSamples 名单。两分支的唯一代码差异是
     // services/Cap.ets 里的 ONLINE。见 TODO.md 第〇节。
+    // **2026-11-10 → 1.1.0**：市场版转联网版（默认本地 + 可选网盘同步），
+    // 按「联网应用（含用户自配 WebDAV）」申报 APP 备案；老用户升级弹一次
+    // 隐私重同意。1.0.5 的 harmony-market 纯本地线退役。做法照咿呀毅芽
+    // 1.1.0（见 TODO.md 的 1.1.0 一节）。**备案号下来前，正式提审包会被
+    // build-and-sign.sh --require-beian 拒绝。**
+    // **2026-11-18 → 1.1.3**：Bento 更新校验改用 extractBlock 比较真实块，
+    // 不再用 countOf 数原始字符串 —— 文档脚本里出现 `id="bento-rt"` 时
+    // 会被误判成"结构不对"（1.1.2 实测踩到）。
+    // **2026-11-18 → 1.1.2**：Bento 文档内更新垫片。文档自己的「更新此文件」
+    // 下载完整 .bento.html 后，垫片从中抽出 #bento-rt / #bento-rt-css，
+    // 经桥接原地写回当前文档；普通另存为仍走系统保存框。
+    // **2026-11-18 → 1.1.1**：Bento 运行时更新加随包 fallback（bento.page
+    // 不可达时用 HAP 内的快照）；`.html` 导入嗅 `application/bento+json`，
+    // 避免下载器把 `.bento.html` 改名后丢掉「更新运行时」。
     // HarmonyOS 要求它只能增不能减，改版本时两个字段一起改。
-    "versionCode": 1000005,
-    "versionName": "1.0.5",
+    "versionCode": 1010003,
+    "versionName": "1.1.3",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

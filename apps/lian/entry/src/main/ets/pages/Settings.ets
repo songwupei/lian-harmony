@@ -5,7 +5,9 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { Lacquer } from '../components/Tokens';
 import { LianHost } from '../services/LianHost';
 import { Theme, THEME_AUTO, THEME_LIGHT, THEME_DARK } from '../services/Theme';
+import { UiPrefs } from '../services/UiPrefs';
 import { ONLINE } from '../services/Cap';
+import { BEIAN_NO, BEIAN_URL } from '../services/Beian';
 import { openUrl, PRIVACY_URL } from '../services/Links';
 import { SUPPORTED_API_VERSION } from '../web/ShimInjector';
 import { buildInfo, BuildInfo } from '../services/BuildInfo';
@@ -42,6 +44,11 @@ struct Settings {
   readonly apiVersion: number = SUPPORTED_API_VERSION;
   @State appCount: number = 0;
   @State mode: string = Theme.current();
+  /**
+   * 运行页顶栏自动收起。设置页和 AppRunner 绑同一个 AppStorage 键：
+   * 这里一拨，下一次打开应用就按新值走。
+   */
+  @StorageLink('lianAutoHideAppBar') autoHideBar: boolean = true;
 
   /**
    * 宽屏版心。两个默认值都是窄屏 —— 万一断点没广播到，退化成**改动前的版式**，
@@ -76,6 +83,7 @@ struct Settings {
 
   aboutToAppear(): void {
     this.readVersion();
+    this.autoHideBar = UiPrefs.autoHideAppBar();
     try {
       this.appCount = LianHost.get().registry().scan().length;
     } catch (err) {
@@ -236,6 +244,33 @@ struct Settings {
             this.themeOption('浅色', THEME_LIGHT)
             Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
             this.themeOption('深色', THEME_DARK)
+            Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+            /*
+             * 这一条是运行页的行为，不是配色 —— 但都属于「看起来怎么样」，
+             * 放在外观这一节比单开一节合适。默认开：用户要的是可视面积。
+             */
+            Row() {
+              Column() {
+                Text('打开应用时自动隐藏顶栏')
+                  .fontSize(Lacquer.SIZE_BODY)
+                  .fontColor(Lacquer.INK)
+                Text('把 44vp 还给应用；点屏幕顶部可召回')
+                  .fontSize(12)
+                  .fontColor(Lacquer.INK_MUTED)
+                  .margin({ top: 3 })
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.autoHideBar })
+                .selectedColor(Lacquer.ACCENT)
+                .onChange((isOn: boolean) => {
+                  this.autoHideBar = isOn;
+                  UiPrefs.setAutoHide(isOn);
+                })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+            .padding({ top: 10, bottom: 10 })
           }
           .panelStyle()
 
@@ -280,21 +315,55 @@ struct Settings {
             this.infoRow('design-system', '来自 Capsule · 非开源')
             this.paragraph('奁里的应用按 design-system 这套样式变量编写，所以它随容器一起分发。' +
               '它提取自 Capsule 桌面版，不是开源组件 —— 列在这里是为了说明来源。')
+            /*
+             * APP 核准（备案）号。**只在填了的时候出现** —— 空串留一行
+             * "待备案"既不好看，也是在应用里公开一个未完成的上架状态。
+             * 值来自 services/Beian.ets（只此一处，改动见那里）。
+             *
+             * 备案要求"在显著位置标注编号 + 工信部备案系统链接"，关于页
+             * 是通行位置；点这一行用系统浏览器打开工信部网站，地址栏可见。
+             */
+            if (BEIAN_NO.length > 0) {
+              Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+              Row() {
+                Text('备案号')
+                  .fontSize(Lacquer.SIZE_BODY)
+                  .fontColor(Lacquer.INK_MUTED)
+                Blank()
+                Text(BEIAN_NO)
+                  .fontSize(Lacquer.SIZE_BODY)
+                  .fontColor(Lacquer.INK)
+                Text('›')
+                  .fontSize(18)
+                  .fontColor(Lacquer.INK_FAINT)
+                  .margin({ left: 6 })
+              }
+              .width('100%')
+              .padding({ top: 7, bottom: 7 })
+              .onClick(() => {
+                openUrl(this.getUIContext().getHostContext() as common.UIAbilityContext,
+                  BEIAN_URL);
+              })
+            }
           }
           .panelStyle()
 
           /*
            * ── 网盘同步 / 数据备份 ──
            *
-           * 两分支共用同一个入口页（pages/SyncPage），但这一节的名字和说法
-           * 按 `ONLINE` 出两份（见 services/Cap.ets）：
+           * 1.1.0 起市场版也是联网版（默认本地 + 可选网盘同步），和自用版
+           * 走同一套；`ONLINE = false` 只剩已退役的 1.0.5 纯本地回退线
+           * （harmony-market）。文案仍按能力出两份 —— 那条线若被重新启用，
+           * 说的必须是实话。
            *
-           *   自用版：整节讲网盘同步（填服务器和账号、测连接、立即同步、
+           * 两分支共用同一个入口页（pages/SyncPage）：
+           *
+           *   联网版：整节讲网盘同步（填服务器和账号、测连接、立即同步、
            *           历史版本回滚、全链路诊断 —— 诊断页挂在这一页底部）。
-           *   市场版：没有网盘这条路，这一节只剩「数据备份」——
+           *   纯本地：没有网盘这条路，这一节只剩「数据备份」——
            *           导出成一个文件 / 从文件导入，不经过网络。
            *
-           * **入口文案必须跟着能力走**：市场版还写"填服务器和账号"的话，
+           * **入口文案必须跟着能力走**：纯本地版还写"填服务器和账号"的话，
            * 用户进去找不到那个东西，等于自曝包和文案对不上。
            */
           this.sectionTitle(ONLINE ? '网盘同步' : '数据备份')
@@ -325,9 +394,9 @@ struct Settings {
             Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
               .margin({ top: 4, bottom: 4 })
             this.paragraph(ONLINE
-              ? ('填服务器和账号，测连接。配好之后「立即同步」会把应用本体、' +
-                '数据和图片传到你自己的网盘 —— 换台设备装回来就行。' +
-                '没配就没有这回事。')
+              ? ('默认本地：不填服务器和账号就不会有任何联网。想多设备同步时' +
+                '再填 —— 配好之后「立即同步」会把应用本体、数据和图片传到你' +
+                '自己的网盘，换台设备装回来就行。')
               : ('把全部应用和数据导出成一个文件（存哪由你在系统面板里选），' +
                 '换设备时在新设备上选它导入即可。全程不经过网络。'))
           }
@@ -338,10 +407,11 @@ struct Settings {
           Column() {
             this.paragraph('奁不收集任何个人信息。')
             this.paragraph('· 你导入的文件（.capsule / .bento.html）以及它们的全部数据，' +
-              '只存在这台设备上 —— 不会上传到任何属于奁的服务器（奁根本没有）。\n\n' +
+              '默认只存在这台设备上 —— 不会上传到任何属于奁的服务器（奁根本没有）。\n\n' +
               '· 应用运行时的数据（文档、资产、设置）落在应用自己的私有目录里，' +
               '别的应用读不到。\n\n' +
-              '· 奁本身不主动联网。')
+              '· 默认本地存储：不配置网盘同步、不点「更新运行时」时，容器自己' +
+              '不会发出网络请求；应用联网还要你逐项授权。')
             /*
              * ⚠️ **这段必须跟着实现走，改代码就要回来改它。**
              *
@@ -354,22 +424,31 @@ struct Settings {
              * 会连同星号一起显示出来。要强调就用「」。
              */
             this.paragraph(ONLINE
-              ? ('联网只发生在两处：\n\n' +
+              ? ('联网只发生在下面几处：\n\n' +
                 '·「更新 bento 运行时」从 bento.page 下载运行时 —— 你点了才下载。\n\n' +
-                '·「网盘同步」把数据上传到你自己配置的 WebDAV 服务器（坚果云等）。' +
-                '配好之后，打开奁时会自动拉一次（距上次超过十分钟才做），' +
-                '设置页里也有「立即同步」。这一项你没配就不会发生。')
+                '·「网盘同步」把应用本体、应用数据和附件上传到你自己配置的 WebDAV ' +
+                '服务器（坚果云等）。这一项默认关闭；配好之后，打开奁时会自动拉一次' +
+                '（距上次超过十分钟才做），设置页里也有「立即同步」。数据由这台设备' +
+                '直传你的网盘，不经过我们。\n\n' +
+                '· 你导入的应用请求联网 —— 只有你在「长按应用 → 权限」里逐项同意' +
+                '之后才发得出去。\n\n' +
+                '· 网盘账号密码用系统密钥库（Huks）加密；同步到网盘的内容本身是明文。')
               : ('这个应用不联网：包里没有网络功能，也不会发出任何网络请求。\n\n' +
                 '应用运行时想联网也连不出去 —— 容器不带网络能力，' +
                 '浏览器层面直接拦住。\n\n' +
                 '换设备、备份：用上面「数据备份」导出成一个文件带走。'))
             this.paragraph(ONLINE
-              ? ('每个应用的联网能力可以在「长按应用 → 权限」里单独关掉。' +
-                '关掉之后它在系统层面就发不出请求 —— 不是「建议它别连」，' +
+              ? ('每个应用的联网能力「默认关闭」，在「长按应用 → 权限」里逐项开启。' +
+                '没开启时它在系统层面就发不出请求 —— 不是「建议它别连」，' +
                 '是浏览器直接拦住。')
               : ('「长按应用 → 权限」里能看到这个容器不提供的能力：' +
                 '联网和 AI 都显示为「容器提供不了」—— 不是被关掉了，' +
                 '是这个版本根本没有这项能力。'))
+
+            /* 备案号只在填了之后出现。完整版（线上隐私页）里也会带同一个号。 */
+            if (BEIAN_NO.length > 0) {
+              this.paragraph(`APP 核准（备案）号：${BEIAN_NO}`)
+            }
 
             /*
              * 完整版的入口。这一节是**摘要**；完整版有权限逐条说明、第三方

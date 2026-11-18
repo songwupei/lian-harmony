@@ -47,6 +47,16 @@ struct AppRunner {
    * 见 services/Breakpoints 的类注释。默认 false = 手机行为。
    */
   @StorageProp('lianDeviceWide') deviceWide: boolean = false;
+  /**
+   * 顶栏是否展开。进入应用时先显示，约 2 秒后收起，把 44vp 还给 WebView。
+   * 收起后屏幕最上方 18vp 是召回热区；点热区展开顶栏，再点「‹ 返回」。
+   * 用户可以在「设置 → 外观」里关掉自动收起。
+   */
+  @State barVisible: boolean = true;
+  /** 自动收顶栏的偏好，由 UiPrefs 初始化后写进 AppStorage */
+  @StorageProp('lianAutoHideAppBar') autoHideBar: boolean = true;
+  /** 收起定时器；-1 表示没有在等 */
+  private barTimer: number = -1;
   private controller: webview.WebviewController = new webview.WebviewController();
   /**
    * 桥接实例。**必须持有强引用**。
@@ -135,9 +145,12 @@ struct AppRunner {
     // H5 无论怎么构造 URL 都读不到别的应用的数据。
     this.bridge = LianHost.get().makeBridge(this.appId);
     this.ready = true;
+    // 页面加载完 onPageEnd 会再排一次；这里排在前面，防止某些内核不回调 onPageEnd
+    this.scheduleBarHide(2600);
   }
 
   aboutToDisappear(): void {
+    this.clearBarTimer();
     /*
      * **收回竖屏**：窗口是共享的，不收的话返回到首页也还是横的，
      * 而首页从没按横屏排过。
@@ -184,6 +197,90 @@ struct AppRunner {
       throw new Error('桥接尚未就绪');
     }
     return this.bridge;
+  }
+
+  private clearBarTimer(): void {
+    if (this.barTimer !== -1) {
+      clearTimeout(this.barTimer);
+      this.barTimer = -1;
+    }
+  }
+
+  /**
+   * 安排一次自动收起。
+   *
+   * 延迟是给用户看清「这是哪个应用、返回在哪」的，不是动画时长 ——
+   * 动画本身 180ms。页面加载完会重新排一次，所以读得慢也不会空等。
+   */
+  private scheduleBarHide(ms: number): void {
+    this.clearBarTimer();
+    if (!this.autoHideBar || this.loadError.length > 0) {
+      return;
+    }
+    this.barTimer = setTimeout(() => {
+      this.barTimer = -1;
+      animateTo({ duration: 180, curve: Curve.EaseOut }, () => {
+        this.barVisible = false;
+      });
+    }, ms);
+  }
+
+  /** 点屏幕最上方的热区：把整条栏召回来，4 秒后再收。 */
+  private showAppBar(): void {
+    this.clearBarTimer();
+    animateTo({ duration: 180, curve: Curve.EaseOut }, () => {
+      this.barVisible = true;
+    });
+    this.scheduleBarHide(4200);
+  }
+
+  /**
+   * 顶栏。高度参与动画，收起时整行压到 0 并裁掉 —— WebView 会跟着重排，
+   * 应用里的 `resize` 监听（比如电梯游戏）能收到新的画布尺寸。
+   */
+  @Builder
+  appBar() {
+    Row() {
+      Text('‹ 返回')
+        .fontSize(16)
+        .fontColor(Lacquer.INK)
+        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        .onClick(() => {
+          this.clearBarTimer();
+          router.back();
+        })
+      Text(this.appName)
+        .fontSize(16)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(Lacquer.INK)
+        .layoutWeight(1)
+        .textAlign(TextAlign.Center)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Text('  ').width(60)
+    }
+    .width('100%')
+    .height(this.barVisible ? 44 : 0)
+    .opacity(this.barVisible ? 1 : 0)
+    .clip(true)
+    .backgroundColor(Lacquer.SURFACE)
+  }
+
+  /** 收起后的召回热区：18vp，很淡的一个小箭头，不挡内容。 */
+  @Builder
+  appBarHandle() {
+    Row() {
+      Text('⌄')
+        .fontSize(13)
+        .fontColor(Lacquer.INK_FAINT)
+        .opacity(0.7)
+    }
+    .width('100%')
+    .height(18)
+    .justifyContent(FlexAlign.Center)
+    .onClick(() => {
+      this.showAppBar();
+    })
   }
 
   /**
@@ -360,6 +457,8 @@ struct AppRunner {
       .metaViewport(true)
       .onPageEnd(() => {
         hilog.info(0x0000, TAG, '页面加载完成: %{public}s', this.appId);
+        // 加载慢的时候 aboutToAppear 那次可能已经在页面出来前烧完了，重排一次
+        this.scheduleBarHide(2200);
       })
       .onErrorReceive((e: OnErrorReceiveEvent) => {
         hilog.error(0x0000, TAG, '资源加载失败: %{public}s',
@@ -370,42 +469,39 @@ struct AppRunner {
   }
 
   build() {
-    Column() {
-      // 顶栏：应用名 + 返回。
-      // 用漆奁的配色而不是浅色 —— 运行页和首页是一体的，顶栏跳成白底会很割裂。
-      // 应用自己的页面有 design-system.css，那是另一套，互不干扰。
-      Row() {
-        Text('‹ 返回')
-          .fontSize(16)
-          .fontColor(Lacquer.INK)
-          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-          .onClick(() => {
-            router.back();
-          })
-        Text(this.appName)
-          .fontSize(16)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(Lacquer.INK)
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {
+        /*
+         * 顶栏：应用名 + 返回。
+         * 用漆奁的配色而不是浅色 —— 运行页和首页是一体的，顶栏跳成白底会很割裂。
+         * 应用自己的页面有 design-system.css，那是另一套，互不干扰。
+         *
+         * 自动收起后整行高度归零，WebView 自己会重排；见 appBar()。
+         */
+        this.appBar()
+
+        if (this.loadError.length > 0) {
+          Column() {
+            Text(this.loadError)
+              .fontSize(14)
+              .fontColor(Lacquer.ACCENT)
+              .padding(24)
+          }
           .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text('  ').width(60)
+          .justifyContent(FlexAlign.Center)
+        } else if (this.ready) {
+          this.appWebView(this.requireBridge())
+        }
       }
       .width('100%')
-      .backgroundColor(Lacquer.SURFACE)
+      .height('100%')
 
-      if (this.loadError.length > 0) {
-        Column() {
-          Text(this.loadError)
-            .fontSize(14)
-            .fontColor(Lacquer.ACCENT)
-            .padding(24)
-        }
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else if (this.ready) {
-        this.appWebView(this.requireBridge())
+      /*
+       * 收起后只留顶部召回热区，不盖应用自己的左上角标题。
+       * 返回靠顶部热区召回顶栏；不依赖系统返回手势 —— ArkWeb 可能自己消费掉。
+       */
+      if (!this.barVisible && this.loadError.length === 0) {
+        this.appBarHandle()
       }
     }
     .width('100%')

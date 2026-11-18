@@ -6,6 +6,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { registerLianScheme } from '../web/LianScheme';
 import { LianHost } from '../services/LianHost';
 import { Theme } from '../services/Theme';
+import { UiPrefs } from '../services/UiPrefs';
 import { Breakpoints } from '../services/Breakpoints';
 import { OpenResult } from '../services/FileOpener';
 
@@ -60,6 +61,11 @@ export default class EntryAbility extends UIAbility {
     // 配色要尽早应用，晚于 loadContent 会先闪一下默认配色
     Theme.init(this.context).catch((err: BusinessError) => {
       hilog.error(0x0000, TAG, '配色初始化失败: %{public}s', JSON.stringify(err));
+    });
+
+    // 界面偏好：自动收顶栏。和 Theme 并行，不挡 loadContent。
+    UiPrefs.init(this.context).catch((err: BusinessError) => {
+      hilog.error(0x0000, TAG, '界面偏好初始化失败: %{public}s', JSON.stringify(err));
     });
 
     // 解析和初始化并行跑 —— 两个都不快，串起来会白等一轮

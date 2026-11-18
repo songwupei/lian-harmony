@@ -127,7 +127,9 @@ export class HtmlImporter {
       format: AppFormat.HTML,
       importedAt: nowIso(),
       // 同步靠它判断"这份代码变没变"
-      contentHash: contentHash(html)
+      contentHash: contentHash(html),
+      // 用户手动导入的文件，不是随包示例；清退逻辑不能碰
+      origin: 'user'
     }, null, 2));
 
     hilog.info(0x0000, TAG, '%{public}s %{public}s → %{public}s (%{public}d 字节)',

@@ -52,6 +52,14 @@ export interface AppManifest {
    * 老的应用目录没有这个字段 → 空串。内置应用也没有（它们不参与本体同步）。
    */
   contentHash: string;
+  /**
+   * 来源：`user` = 用户导入，`sample` = 随包示例，空串 = 老目录。
+   *
+   * `RetiredSamples` 只清退非 `user` 的旧示例。没有这个字段的话，
+   * 用户自己重新导入的同名应用（比如电梯游戏）会被当成 1.0.0 的测试示例
+   * 再清一次 —— 那个名单靠一次性旗标才没出事，换机/恢复备份就不保证了。
+   */
+  origin: string;
 }
 
 /** 徽章上显示的文字。 */
@@ -130,7 +138,8 @@ function fallbackManifest(appId: string): AppManifest {
     description: '',
     format: AppFormat.BUILTIN,
     importedAt: '',
-    contentHash: ''
+    contentHash: '',
+    origin: ''
   };
 }
 
@@ -379,7 +388,9 @@ export class AppRegistry {
         format: parseFormat(o['format']),
         importedAt: typeof o['importedAt'] === 'string' ? o['importedAt'] as string : '',
         // 老目录没有这个字段 → 空串，同步那边会退回老判断
-        contentHash: typeof o['contentHash'] === 'string' ? o['contentHash'] as string : ''
+        contentHash: typeof o['contentHash'] === 'string' ? o['contentHash'] as string : '',
+        // 老目录没有这个字段 → 空串，清退逻辑按旧示例处理
+        origin: typeof o['origin'] === 'string' ? o['origin'] as string : ''
       };
     } catch (err) {
       hilog.error(0x0000, TAG, 'manifest 解析失败 %{public}s: %{public}s',

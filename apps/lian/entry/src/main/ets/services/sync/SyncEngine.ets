@@ -151,9 +151,10 @@ export class SyncEngine {
   async maybeAutoSync(): Promise<void> {
     try {
       /*
-       * 市场版（`ONLINE = false`）：应用里根本没有"网盘"这条路 —— 不管盘上
-       * 存着什么旧配置（升级不清沙箱，自用版填过的账号可能还在），都不动它。
-       * 那个包连 INTERNET 权限都没有，真发请求也只会得到失败。
+       * 纯本地回退线（`ONLINE = false`，1.0.5 的 harmony-market）：应用里
+       * 根本没有"网盘"这条路 —— 不管盘上存着什么旧配置（升级不清沙箱，
+       * 联网版填过的账号可能还在），都不动它。那个包连 INTERNET 权限都没有，
+       * 真发请求也只会得到失败。1.1.0 起市场版是 ONLINE=true，不走这里。
        */
       if (!ONLINE) {
         return;

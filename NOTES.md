@@ -781,6 +781,40 @@ The action has been blocked.
 
 ---
 
+## 四之七、1.1.0：市场版联网 + 隐私重同意
+
+**不是重写同步。** WebDAV 同步在 2026-10-08 就落地并真机验证过
+（`services/sync/` + `shared/lian-sync/`）；1.0.5 是为了过审把整条路从
+市场版摘掉。1.1.0 做的是把它按市场版的要求接回来，四件事值得记：
+
+### 1. 隐私同意要区分"表过态"和"同意的是哪一版"
+
+`privacy.agreed` 是一个布尔，回答不了"同意的是不是当前政策"。新增
+`privacy.version` 与 `PrivacyMeta.PRIVACY_VERSION` 比对：
+
+- 首启用户同意时**直接记当前版本**，不会在同一个版本里又被"更新"打扰；
+- 1.0.x 老用户没有这个键 → 升级后看一次 `pages/Index` 的 `privacyUpdate()`；
+- 只改文字、不改处理方式时**不要动版本号**，否则每次改标点都弹一遍。
+
+### 2. 「仅使用本地功能」清配置，但**不能清成功前就记同意**
+
+`SyncConfig.clear()` 只清本机配置 + 影子时间戳 + 账本，**网盘上的数据不动**
+（类注释里写明了）。点这个按钮时先 `await clear()`，成功了才
+`Privacy.agreeCurrentVersion()`；失败就停在更新屏并提示重试。反过来会
+出现"用户以为选了本地，实际配置还在，下次打开自动同步"——正是这一屏要防的。
+
+### 3. 出包闸门从"必须没有 INTERNET"整个反过来
+
+1.0.5 的 `--release` 要求 `ONLINE=false` + 产物无 INTERNET；1.1.0 市场版是
+联网版，正好相反：源码 `ONLINE` 必须 true、产物**必须**有 INTERNET、
+加 `--require-beian` 时备案号不能空。**这两条要一起改** —— 只改源码闸门
+会出一个"申报联网、包里却连不出去"的包；只改产物闸门会放行纯本地分支。
+
+### 4. 备案号只留一个入口
+
+`services/Beian.ets` 的 `BEIAN_NO` 是唯一来源；关于页和隐私节都是
+"填了才显示"，空串不留占位。正式提审用 `--require-beian` 硬拦，别靠人记得。
+
 ## 五、两代应用模型
 
 `电梯小司机.capsule` 揭示了一件文档里没写的事：**现有应用不用 `window.capsule`**。
@@ -847,4 +881,6 @@ localStorage.setItem(STORAGE_KEY, JSON.stringify({ maxFloor, elevatorFloor, ... 
    bento 文档占 1MB）。发布前应移除或改成按需下载
 8. **权限模型** —— `.capsule` 里有 `app_permissions(permission, reason)` 表，
    文档里完全没有对应的设计
-9. **同步层** —— 先解决第四节的三个阻断点再动手
+9. ~~**同步层**~~ ✅ **已做（2026-10-08）** —— WebDAV 同步真机验证；
+   1.1.0 起市场版也带可选网盘同步（见四之七）。第四节的三个阻断点由
+   `shared/lian-sync/` 的传输层绕开（`@ohos.net.http` 之外还有 RCP 通道）

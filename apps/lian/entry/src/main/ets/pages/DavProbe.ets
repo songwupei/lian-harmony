@@ -217,7 +217,7 @@ struct DavProbe {
   }
 
   /**
-   * 市场版（ONLINE=false）没有网盘这条路。
+   * 纯本地回退线（ONLINE=false，1.0.5 的 harmony-market）没有网盘这条路。
    *
    * 这一页在包里的**入口已经没有了**（SyncPage 里那个链接在 ONLINE 分支里），
    * 但页面本身还注册在 `main_pages.json`（那是第三个文件差异，不值得为它破

@@ -36,26 +36,35 @@
 | 分享面板接入 | 从文件管理器「分享给奁」直接导入 |
 | 按应用关联网 | CSP 层面拦截，实测 `connect-src 'none'` 时请求 4ms 内失败 |
 | bento 运行时更新 | 篡改字节 → 更新 → 逐字节还原一致 |
+| 网盘同步（WebDAV） | 17 个应用上传后第二轮零写入；附件 SHA-256 从 `.capsule` → 设备 → 坚果云逐字节一致 |
+| 隐私重同意（1.1.0） | 1.0.5 老用户盖装后出现一次；同意后不再出现，应用数据原样保留 |
 
-**还没做的**：`.capsule` 里的资产导出。（网盘同步已落地；1.0.5 起
-`services/DataExport` 提供不经过网络的整机导出 / 导入；应用市场那条线
-1.0.0–1.0.4 各因审核意见打回过，最新一轮见 `replay/1.0.4.md` 与 `TODO.md`。）
+**还没做的**：`.capsule` 里的资产导出。（网盘同步 2026-10-08 落地；1.1.0 起
+市场版也是**联网版**：默认本地存储 + 可选网盘同步，按「联网应用（含用户
+自配 WebDAV）」申报 APP 备案。不经过网络的整机导出 / 导入在
+`services/DataExport`，两个版本都保留。审核历史见 `replay/` 与 `TODO.md`。）
 
-## 两个分支
+## 分支
 
-和咿呀毅芽同一套：**`harmony`（自用主线）** 与 **`harmony-market`（提审）**。
-两分支的代码差异只有一处 —— `entry/src/main/ets/services/Cap.ets` 里的
-`ONLINE`（自用 true / 市场 false），提审分支另需去掉 `module.json5` 的
-INTERNET 权限。市场版是**纯本地单机**：没有网盘同步、没有「更新运行时」，
-数据搬迁走「设置 → 数据备份」的导出 / 导入。
+**1.1.0 起市场版和自用版都从 `harmony` 出**（`services/Cap.ets` 的
+`ONLINE = true`）：默认本地存储，用户主动配置 WebDAV 后才联网。
+`harmony-market` 是 1.0.5 的**纯本地回退线**（`ONLINE = false`），
+2026-11-10 退役 —— 不再合并、不再用于出市场包，源码留在分支上作退路。
 
 ```bash
-# 提审包（必须在 harmony-market 上；自用分支上跑会被脚本拒绝）
+# 正式提审：备案号没填会被 --require-beian 拒绝
+apps/lian/tools/build-and-sign.sh --release --require-beian
+
+# 内部测试包（备案号可以先空着）
 apps/lian/tools/build-and-sign.sh --release
 ```
 
-改动市场分支时：正常在 `harmony` 上提交，然后 `git checkout harmony-market
-&& git merge harmony`，冲突**只该出现在 Cap.ets**（那是唯一的长期差异）。
+出包闸门（`tools/build-and-sign.sh`）：
+
+1. 源码 `ONLINE` 必须是 true（纯本地回退线上会被拒绝）
+2. 产物里必须有 `ohos.permission.INTERNET`（联网版市场包必须有，和备案口径一致）
+3. 产物里不能有 `rawfile/samples/`（随包示例 1.0.5 起退出）
+4. 加 `--require-beian` 时 `services/Beian.ets` 的 `BEIAN_NO` 不能为空
 
 ## 构建
 
@@ -158,9 +167,25 @@ img.src = asset.url;                                      // lian://asset/xxx
 ## 隐私
 
 **奁不收集任何信息**，没有账号、没有统计、没有崩溃上报，也没有自己的服务器。
-你导入的文件和数据全部留在这台设备上。
+你导入的文件和数据默认全部留在这台设备上；多设备同步是可选功能 —— 只有你
+主动配置了**你自己的** WebDAV 网盘，数据才会由设备直传你的网盘，不经过开发者。
+不配置就不会发出任何网络请求。
 
 完整政策：<https://songwupei.codeberg.page/lian-harmony/privacy/>
+
+## Android 版
+
+`apps/lian/android/` 是 Kotlin + Compose 的 Android 移植，独立 Gradle 工程，
+包名 `com.songwupei.lian.android`，版本与鸿蒙侧 1.1.0 对齐。
+
+- 产物：`apps/lian/android/dist/奁-1.1.0.android.apk`
+- 构建：`cd apps/lian/android && ./build.sh release`
+- 功能：`.html` / `.bento.html` / `.capsule` 导入、WebView 容器、capsule 桥接、
+  每个应用默认断网的联网开关、WebDAV 同步（远端格式与鸿蒙逐字节一致）
+- 详细说明、验收记录与已知限制：`apps/lian/android/README.md`
+
+Android 侧不重复存设计系统和桥接垫片，`build.sh` 从
+`entry/src/main/resources/rawfile/v1/` 同步；改那两份只改鸿蒙侧。
 
 ## 目录
 
@@ -173,6 +198,7 @@ lian-app/
 │   │   ├── services/   导入导出、权限、主题、运行时更新
 │   │   ├── web/        scheme 路由、垫片注入、CSP
 │   │   └── pages/      Index / AppRunner / AppPermissions / Settings
+│   ├── android/        Android 移植（Kotlin + Compose）
 │   └── tools/          该工程自己的构建脚本
 ├── shared/lian-sync/   共享 HAR（同步/加密/打包）—— 占位，未实现
 ├── docs/               设计文档

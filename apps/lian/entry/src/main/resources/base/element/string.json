@@ -14,7 +14,7 @@
     },
     {
       "name": "permission_internet_reason",
-      "value": "导入的应用可能需要联网；另外「更新 bento 运行时」会下载最新运行时文件"
+      "value": "仅用于你主动开启的功能：网盘同步、更新 bento 运行时，以及你逐项授权的应用联网"
     }
   ]
 }

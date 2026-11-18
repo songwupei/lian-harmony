@@ -14,6 +14,8 @@ import { PackedApp } from '../services/CapsuleExporter';
 import { SaveOutcome } from '../services/FileExporter';
 import { readAllBytes } from '../services/FileAccess';
 import { Privacy } from '../services/Privacy';
+import { PRIVACY_UPDATED_AT } from '../services/PrivacyMeta';
+import { SyncConfig } from '../services/sync/SyncConfig';
 import { ONLINE } from '../services/Cap';
 import { openUrl, PRIVACY_URL } from '../services/Links';
 
@@ -85,6 +87,16 @@ struct Index {
   @State privacyChecked: boolean = false;
   @State privacyAgreed: boolean = false;
   /**
+   * 同意过旧版政策、需要看一次「隐私政策更新」吗？
+   *
+   * 1.0.x 老用户的 preferences 里只有 `privacy.agreed`、没有政策版本号，
+   * 升级到 1.1.0 后会命中这里。首次安装的人同意首启门槛时已经记下了
+   * 当前版本，不会再看到这一屏（见 services/Privacy 的类注释）。
+   */
+  @State privacyNeedsUpdate: boolean = false;
+  /** 更新屏上「仅使用本地功能」失败时的提示。空串 = 没有错误 */
+  @State privacyMsg: string = '';
+  /**
    * 当前是不是深色。
    *
    * 必须是 @State：Theme 是普通类，改它不会触发 UI 重建，按钮上的字就不会变。
@@ -142,6 +154,9 @@ struct Index {
       this.getUIContext().getHostContext() as common.UIAbilityContext;
     Privacy.init(ctx).then(() => {
       this.privacyAgreed = Privacy.isAgreed();
+      // 纯本地回退线（ONLINE=false）没有新增联网能力，不需要为 1.1.0 的
+      // 网盘变化打扰老用户；市场版和自用版（ONLINE=true）要。
+      this.privacyNeedsUpdate = ONLINE && Privacy.needsUpdate();
       this.privacyChecked = true;
     }).catch((err: BusinessError) => {
       // Privacy.init 自己吞异常，这里只兜住"连它都挂了"的情况。
@@ -162,9 +177,9 @@ struct Index {
        * 某个应用。绝大多数情况下这个方法立刻返回（没配网盘、或者十分钟内
        * 刚同步过），真跑起来的那次也是背景进行。
        *
-       * 它内部自己吞掉异常，所以这里不用 catch。**市场版（ONLINE=false）
-       * 由引擎自己直接返回**（那里也有一道判断，两处都写不是重复 ——
-       * 一条是"这个包没有这条路"，一条是"这个调用点别去碰它"）。
+       * 它内部自己吞掉异常，所以这里不用 catch。**纯本地回退线
+       * （ONLINE=false）由引擎自己直接返回**（那里也有一道判断，两处都写
+       * 不是重复 —— 一条是"这个包没有这条路"，一条是"这个调用点别去碰它"）。
        */
       if (ONLINE) {
         LianHost.get().syncEngine().maybeAutoSync();
@@ -295,7 +310,7 @@ struct Index {
       }
     ];
     /*
-     * 「更新运行时」要联网（从 bento.page 下载约 700KB）。市场版
+     * 「更新运行时」要联网（从 bento.page 下载约 700KB）。纯本地回退线
      * （ONLINE=false）没有 INTERNET 权限，留着它就是一个**点了必然失败**的
      * 按钮 —— 审核断网试一下就能得到一条新的审核意见。整项不出现。
      */
@@ -347,7 +362,7 @@ struct Index {
 
   private menuHint(app: AppManifest): string {
     if (app.format === AppFormat.BENTO) {
-      // 市场版没有「更新运行时」这一项（见 showAppMenu），提示里也不提它
+      // 纯本地回退线没有「更新运行时」这一项（见 showAppMenu），提示里也不提它
       return ONLINE
         ? '导出会存成一份 .bento.html；更新运行时不会动文档内容。'
         : '导出会存成一份 .bento.html。移除会删掉应用，数据留在奁里。';
@@ -834,16 +849,20 @@ struct Index {
           .margin({ top: 12 })
 
         /*
-         * 首启这一屏的摘要**按 ONLINE 出两份**。市场版是纯本地单机，
-         * 说"联网只有两处"就是与实现不符 —— 隐私声明和实现不一致，
-         * 本身就是审核问题（见 services/Settings 与线上完整版那两处的同步要求）。
+         * 首启这一屏的摘要**按 ONLINE 出两份**。1.1.0 起市场版与自用版都是
+         * ONLINE=true（默认本地 + 可选网盘同步）；ONLINE=false 只剩下已退役的
+         * 1.0.5 纯本地回退线。两边的说法都必须和实现一致 —— 隐私声明和实现
+         * 不一致，本身就是审核问题（见 Settings 隐私节与线上完整版的同步要求）。
          */
         Text(ONLINE
           ? ('· 不收集任何个人信息：没有账号、没有统计、没有崩溃上报，' +
             '也没有属于奁的服务器\n\n' +
-            '· 你导入的文件和它们的全部数据只存在这台设备上\n\n' +
-            '· 联网只有两处：「更新 bento 运行时」（点了才下载）和' +
-            '「网盘同步」（要你自己配置，不配就不会发生）')
+            '· 你导入的文件和它们的全部数据默认只存在这台设备上\n\n' +
+            '· 奁自己联网只有两处：「更新 bento 运行时」（点了才下载）和' +
+            '「网盘同步」（默认不开；你自己填了网盘账号才会发生，数据直传' +
+            '你自己的网盘，不经过我们）\n\n' +
+            '· 你导入的应用要联网，还需要你在「长按应用 → 权限」里逐项同意；' +
+            '不同意就发不出请求')
           : ('· 不收集任何个人信息：没有账号、没有统计、没有崩溃上报，' +
             '也没有属于奁的服务器\n\n' +
             '· 你导入的文件和它们的全部数据只存在这台设备上\n\n' +
@@ -936,6 +955,177 @@ struct Index {
     .backgroundColor(Lacquer.GROUND)
   }
 
+  /**
+   * 「仅使用本地功能」：清掉本机的网盘配置，然后记下已同意当前版本。
+   *
+   * **只动本机** —— `SyncConfig.clear()` 的注释写明了不碰网盘上的数据。
+   * 用户想表达的是"这台设备不再同步"，不是"把我的云端备份删掉"。
+   *
+   * 清配置失败时**不记同意**并留在这一屏：否则用户以为选了本地，实际
+   * 网盘配置还在，下一次打开就会自动同步 —— 那正是这一屏要防的事。
+   */
+  private async chooseLocalOnly(): Promise<void> {
+    try {
+      await SyncConfig.clear();
+    } catch (err) {
+      this.privacyMsg = '清除网盘配置失败，请稍后重试';
+      hilog.error(0x0000, TAG, '清除网盘配置失败: %{public}s', JSON.stringify(err));
+      return;
+    }
+    Privacy.agreeCurrentVersion();
+    this.privacyNeedsUpdate = false;
+  }
+
+  /**
+   * 隐私政策更新（只给 1.0.x 老用户看一次）。
+   *
+   * 首启用户走 `privacyGate()`，不经过这里 —— 同意时已经把版本号记成当前版。
+   *
+   * 1.0.5 的市场版是纯本地单机；1.1.0 起把可选的网盘同步放回市场版，
+   * 并申请 INTERNET 权限。这是处理方式的变化，所以老用户启动后不能直接
+   * 进主界面，要先看到「这次改了什么」，再明确表一次态：
+   *
+   *   · 同意并继续 —— 保持原来的设置（原来没配网盘就还是本地）
+   *   · 仅使用本地功能 —— 清掉本机的网盘配置，之后不再自动同步
+   *
+   * 两个选项都会把 `privacy.version` 记成当前版本，所以只弹一次。
+   */
+  @Builder
+  privacyUpdate() {
+    Scroll() {
+      Column() {
+        Column() {
+          Text('隐私政策更新')
+            .fontSize(Lacquer.SIZE_NAME)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Lacquer.INK)
+            .width('100%')
+
+          Text(`更新日期：${PRIVACY_UPDATED_AT}`)
+            .fontSize(12)
+            .fontColor(Lacquer.INK_FAINT)
+            .width('100%')
+            .margin({ top: 4 })
+
+          Text('「奁 lián」1.1.0 新增了可选的网盘同步。开始使用之前，请重新阅读并同意《隐私政策》。')
+            .fontSize(Lacquer.SIZE_BODY)
+            .lineHeight(22)
+            .fontColor(Lacquer.INK)
+            .width('100%')
+            .margin({ top: 12 })
+
+          Text(ONLINE
+            ? ('· 网盘同步默认不开启：只有你在「设置 → 网盘同步」里填了服务器和账号，\n' +
+              '  应用和数据才会传到你自己的网盘。不填，一个网络请求都不会发出去\n\n' +
+              '· 传出去的是应用本体、应用数据和附件；它们在你自己的网盘上是明文，\n' +
+              '  网盘账号密码用系统密钥库加密\n\n' +
+              '· 新增的「网络（INTERNET）」权限用于三处：网盘同步、\n' +
+              '  「更新 bento 运行时」，以及你在「长按应用 → 权限」里\n' +
+              '  逐项同意后的应用联网\n\n' +
+              '· 开发者仍然没有服务器：数据由这台设备直传你的网盘，不经过我们；\n' +
+              '  没有账号、没有统计、没有广告或崩溃上报')
+            : ('· 本次只更新了隐私说明的文字，应用仍然不联网。'))
+            .fontSize(13)
+            .lineHeight(21)
+            .fontColor(Lacquer.INK_MUTED)
+            .width('100%')
+            .margin({ top: 12 })
+
+          Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
+            .margin({ top: 16, bottom: 2 })
+          Row() {
+            Text('查看《隐私政策》全文')
+              .fontSize(Lacquer.SIZE_BODY)
+              .fontColor(Lacquer.GILT)
+              .layoutWeight(1)
+            Text('›')
+              .fontSize(18)
+              .fontColor(Lacquer.INK_FAINT)
+          }
+          .width('100%')
+          .padding({ top: 12, bottom: 12 })
+          .onClick(() => {
+            openUrl(this.getUIContext().getHostContext() as common.UIAbilityContext,
+              PRIVACY_URL);
+          })
+
+          Row() {
+            Text('同意并继续')
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(Lacquer.INK)
+              .letterSpacing(0.4)
+          }
+          .width('100%')
+          .height(50)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(Lacquer.ACCENT)
+          .borderRadius(Lacquer.RADIUS_PILL)
+          .onClick(() => {
+            Privacy.agreeCurrentVersion();
+            this.privacyNeedsUpdate = false;
+          })
+
+          if (ONLINE) {
+            Row() {
+              Text('仅使用本地功能（清除网盘配置）')
+                .fontSize(15)
+                .fontColor(Lacquer.INK_MUTED)
+            }
+            .width('100%')
+            .height(48)
+            .justifyContent(FlexAlign.Center)
+            .borderRadius(Lacquer.RADIUS_PILL)
+            .border({ width: 1, color: Lacquer.HAIRLINE })
+            .margin({ top: 10 })
+            .onClick(() => {
+              this.chooseLocalOnly();
+            })
+          }
+
+          Row() {
+            Text('不同意，退出应用')
+              .fontSize(13)
+              .fontColor(Lacquer.INK_FAINT)
+          }
+          .width('100%')
+          .height(44)
+          .justifyContent(FlexAlign.Center)
+          .margin({ top: 6 })
+          .onClick(() => {
+            const ctx: common.UIAbilityContext =
+              this.getUIContext().getHostContext() as common.UIAbilityContext;
+            ctx.terminateSelf().catch((err: BusinessError) => {
+              hilog.error(0x0000, TAG, '退出失败: %{public}s', JSON.stringify(err));
+            });
+          })
+
+          if (this.privacyMsg.length > 0) {
+            Text(this.privacyMsg)
+              .fontSize(12)
+              .fontColor(Lacquer.ACCENT)
+              .width('100%')
+              .margin({ top: 8 })
+          }
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: Lacquer.CONTENT_MAX })
+        .padding(20)
+        .backgroundColor(Lacquer.SURFACE)
+        .borderRadius(Lacquer.RADIUS_PANEL)
+        .border({ width: 1, color: Lacquer.HAIRLINE })
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Center)
+      .justifyContent(FlexAlign.Center)
+      .padding({ left: Lacquer.GUTTER, right: Lacquer.GUTTER, top: 20, bottom: 20 })
+    }
+    .width('100%')
+    .height('100%')
+    .scrollBar(BarState.Off)
+    .backgroundColor(Lacquer.GROUND)
+  }
+
   build() {
     /*
      * 首启隐私门槛的分流（服务见 services/Privacy，弹窗见 privacyGate）。
@@ -952,6 +1142,8 @@ struct Index {
         .backgroundColor(Lacquer.GROUND)
     } else if (!this.privacyAgreed) {
       this.privacyGate()
+    } else if (this.privacyNeedsUpdate) {
+      this.privacyUpdate()
     } else {
       this.home()
     }

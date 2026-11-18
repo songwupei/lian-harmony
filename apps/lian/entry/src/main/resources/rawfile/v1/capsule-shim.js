@@ -242,6 +242,23 @@
     });
   }
 
+  /**
+   * Blob/File → 文本。Bento 文档内更新要先看写出来的运行时块大小，
+   * 不能直接走 base64 保存。
+   */
+  function readAsText(blob) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () {
+        reject(new Error('读取文本失败: ' + (blob && blob.name)));
+      };
+      reader.onload = function () {
+        resolve(String(reader.result));
+      };
+      reader.readAsText(blob);
+    });
+  }
+
   /** 从文件名后缀推，推不出来就从 MIME 推。容器靠它给 Content-Type。 */
   function extOf(fileName, mime) {
     var dot = (fileName || '').lastIndexOf('.');
@@ -311,6 +328,20 @@
    * `e.name === 'AbortError'` 来区分"用户取消"和"出错了"，如果这里抛一个
    * 普通 Error，用户每取消一次都会看到一条错误提示。
    */
+  /** 从 HTML 里抽一个 <script id="..."> 块（含标签）。 */
+  function scriptBlock(html, id) {
+    var re = new RegExp(
+      '<script\\b[^>]*\\bid="' + id + '"[^>]*>[\\s\\S]*?<\\/script>', 'i');
+    var m = String(html).match(re);
+    return m ? m[0] : '';
+  }
+
+  /** 读运行时块的 data-len；没有就返回 0。 */
+  function dataLen(block) {
+    var m = /data-len="(\d+)"/.exec(block);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
   function installSaveFilePicker() {
     window.showSaveFilePicker = function (options) {
       var name = (options && options.suggestedName) || 'export.bin';
@@ -319,9 +350,7 @@
         var chunks = [];
         var done = false;
 
-        function flush() {
-          var blob = new Blob(chunks);
-          chunks = [];
+        function saveBlob(blob) {
           return readAsBase64(blob).then(function (r) {
             return call('fileSave', { name: name, mime: r.mime, data: r.data },
               HUMAN_TIMEOUT_MS);
@@ -330,6 +359,51 @@
               throw abortError();
             }
             return undefined;
+          });
+        }
+
+        function flush() {
+          var blob = new Blob(chunks);
+          chunks = [];
+
+          var info = null;
+          try {
+            info = window.capsule.native.getInfo();
+          } catch (e) { /* 桥接没就绪就按普通保存走 */ }
+
+          if (!info || info.format !== 'bento') {
+            return saveBlob(blob);
+          }
+
+          /*
+           * Bento 的「更新此文件」会下载一份完整 .bento.html，再调
+           * showSaveFilePicker。普通「另存为」也会走这里。
+           *
+           * 判据是运行时块的 data-len：
+           *   - 和当前一样 / 比当前旧 -> 普通保存，走系统保存框；
+           *   - 比当前新       -> 只把新运行时块交给容器原地替换。
+           *
+           * 这样文档内更新不弹保存框，也不会丢 #bento-doc。
+           */
+          return readAsText(blob).then(function (text) {
+            var rt = scriptBlock(text, 'bento-rt');
+            if (!rt) {
+              return saveBlob(blob);
+            }
+            var css = scriptBlock(text, 'bento-rt-css');
+            var current = Number(info.bentoRuntimeSize) || 0;
+            var next = dataLen(rt);
+            if (current > 0 && next <= current) {
+              return saveBlob(blob);
+            }
+            return call('bentoApplyRuntime', { rt: rt, css: css },
+              HUMAN_TIMEOUT_MS).then(function (res) {
+              if (!res || res.ok !== true) {
+                throw new Error((res && res.message) || 'Bento 运行时更新失败');
+              }
+              console.log('[capsule] Bento 文档内更新：' + (res.message || '运行时已更新'));
+              return undefined;
+            });
           });
         }
 

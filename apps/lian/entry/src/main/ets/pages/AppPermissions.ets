@@ -225,8 +225,8 @@ struct AppPermissions {
 
       Scroll() {
         Column() {
-          /* 市场版（ONLINE=false）没有网络能力，那句"关掉网络"不成立 ——
-             这一页要说的变成"这个容器不提供它"，见 Permissions 里的注释 */
+          /* 纯本地回退线（ONLINE=false）没有网络能力，那句"关掉网络"不成立
+             —— 这一页要说的变成"这个容器不提供它"，见 Permissions 里的注释 */
           Text(ONLINE
             ? ('权限由容器执行，不是靠应用自觉。关掉网络之后，' +
               '应用连一个请求都发不出去。')
