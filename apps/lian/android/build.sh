@@ -29,7 +29,11 @@ mkdir -p app/src/main/assets/v1
 cp "$HARMONY/entry/src/main/resources/rawfile/v1/design-system.css" app/src/main/assets/v1/
 cp "$HARMONY/entry/src/main/resources/rawfile/v1/capsule-shim.js" app/src/main/assets/v1/
 
-# Android 版隐私政策：平台口径不同（Keystore / INTERNET / 无运行时更新），
+# Bento 运行时的随包快照：线上 bento.page 不可达时用它兜底。
+mkdir -p app/src/main/assets/bento
+cp "$HARMONY/entry/src/main/resources/rawfile/bento/Bento_Slides.bento.html" app/src/main/assets/bento/
+
+# Android 版隐私政策：平台口径不同（Keystore / INTERNET / Bento 运行时更新），
 # 单独一份，不去改鸿蒙市场版那份。
 cp privacy-android.md app/src/main/assets/privacy.md
 

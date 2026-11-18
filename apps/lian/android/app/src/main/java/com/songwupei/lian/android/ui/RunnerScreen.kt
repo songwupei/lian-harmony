@@ -9,6 +9,16 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -102,142 +112,203 @@ fun RunnerScreen(
         }
     }
 
-    LianPage(
-        title = app.name,
-        subtitle = "运行中 · ${app.format.label}",
-        onBack = onBack,
-        actions = {
-            Box {
-                Text(
-                    "⋯",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.inkMuted,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(26.dp))
-                        .clickable { menuOpen = true }
-                        .padding(horizontal = 14.dp, vertical = 2.dp),
-                )
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(text = { Text("重新加载") }, onClick = {
-                        menuOpen = false
-                        loadError = null
-                        reloadToken++
-                        webViewRef.value?.reload()
-                    })
-                    DropdownMenuItem(text = { Text("权限与数据") }, onClick = {
-                        menuOpen = false
-                        onPermissions()
-                    })
-                }
-            }
-        },
-    ) {
-        if (!networkGranted) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(colors.accentWash)
-                    .padding(horizontal = 16.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("此应用未开启联网权限", fontSize = 11.sp, color = colors.accent)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "管理",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.accent,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(26.dp))
-                        .clickable(onClick = onPermissions)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-            }
-        }
+    val autoHideBar by vm.autoHideBar.collectAsState()
+    var barVisible by remember { mutableStateOf(true) }
+    var revealTick by remember { mutableStateOf(0) }
 
-        val error = loadError
-        if (error != null) {
+    LaunchedEffect(autoHideBar, revealTick, reloadToken) {
+        if (!autoHideBar) {
+            barVisible = true
+            return@LaunchedEffect
+        }
+        barVisible = true
+        kotlinx.coroutines.delay(if (revealTick == 0) 2600L else 4200L)
+        barVisible = false
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(colors.ground)
+            .statusBarsPadding()
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = barVisible,
+                enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+            ) {
+                LianTopBar(
+                    title = app.name,
+                    subtitle = "运行中 · ${app.format.label}",
+                    onBack = onBack,
+                    actions = {
+                        Box {
+                            Text(
+                                "⋯",
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.inkMuted,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(26.dp))
+                                    .clickable { menuOpen = true }
+                                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                            )
+                            DropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false },
+                            ) {
+                                DropdownMenuItem(text = { Text("重新加载") }, onClick = {
+                                    menuOpen = false
+                                    loadError = null
+                                    reloadToken++
+                                    webViewRef.value?.reload()
+                                })
+                                DropdownMenuItem(text = { Text("权限与数据") }, onClick = {
+                                    menuOpen = false
+                                    onPermissions()
+                                })
+                            }
+                        }
+                    },
+                )
+            }
+
             Column(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .navigationBarsPadding()
             ) {
-                Spacer(Modifier.height(40.dp))
-                Text("页面没打开", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = colors.ink)
-                Spacer(Modifier.height(8.dp))
-                Text(error, fontSize = 13.sp, color = colors.inkMuted, lineHeight = 20.sp)
-                Spacer(Modifier.height(18.dp))
-                PillButton("重新加载", onClick = {
-                    loadError = null
-                    reloadToken++
-                    webViewRef.value?.reload()
-                })
-            }
-        } else {
-            AndroidView(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT,
+                if (!networkGranted) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(colors.accentWash)
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("此应用未开启联网权限", fontSize = 11.sp, color = colors.accent)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "管理",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accent,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(26.dp))
+                                .clickable(onClick = onPermissions)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
                         )
-                        setBackgroundColor(bg)
-                        settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            allowFileAccess = false
-                            allowContentAccess = false
-                            loadsImagesAutomatically = true
-                            mediaPlaybackRequiresUserGesture = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            cacheMode = WebSettings.LOAD_NO_CACHE
-                            useWideViewPort = true
-                            loadWithOverviewMode = true
-                            builtInZoomControls = false
-                            displayZoomControls = false
-                            userAgentString = userAgentString + " LianAndroid/1.1.0"
-                        }
-                        webViewClient = LianWebViewClient(
-                            context = ctx,
-                            appId = appId,
-                            entry = app.entry,
-                            registry = vm.host.registry,
-                            assets = vm.host.assets,
-                            docs = vm.host.docs,
-                            permissions = vm.host.permissions,
-                            onError = { msg ->
-                                mainHandler.post { loadError = msg }
-                            },
-                        )
-                        activity?.let { act ->
-                            webChromeClient = LianChromeClient(act) { callback ->
-                                onFileChooser(callback)
-                            }
-                        }
-                        val bridge = CapsuleBridge(
-                            appId = appId,
-                            appName = app.name,
-                            webView = this,
-                            docs = vm.host.docs,
-                            assets = vm.host.assets,
-                            permissions = vm.host.permissions,
-                            registry = vm.host.registry,
-                            saver = saver,
-                        )
-                        addJavascriptInterface(bridge, CapsuleBridge.NAME)
-                        bridgeRef.value = bridge
-                        webViewRef.value = this
-                        loadUrl(LianWeb.appUrl(appId, app.entry))
                     }
-                },
-                update = { /* 重载由 reloadToken 触发 */ },
-            )
+                }
+
+                val error = loadError
+                if (error != null) {
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Spacer(Modifier.height(40.dp))
+                        Text(
+                            "页面没打开",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.ink,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(error, fontSize = 13.sp, color = colors.inkMuted, lineHeight = 20.sp)
+                        Spacer(Modifier.height(18.dp))
+                        PillButton("重新加载", onClick = {
+                            loadError = null
+                            reloadToken++
+                            webViewRef.value?.reload()
+                        })
+                    }
+                } else {
+                    AndroidView(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
+                                setBackgroundColor(bg)
+                                settings.apply {
+                                    javaScriptEnabled = true
+                                    domStorageEnabled = true
+                                    allowFileAccess = false
+                                    allowContentAccess = false
+                                    loadsImagesAutomatically = true
+                                    mediaPlaybackRequiresUserGesture = false
+                                    mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                    cacheMode = WebSettings.LOAD_NO_CACHE
+                                    useWideViewPort = true
+                                    loadWithOverviewMode = true
+                                    builtInZoomControls = false
+                                    displayZoomControls = false
+                                    userAgentString = userAgentString + " LianAndroid/1.1.3"
+                                }
+                                webViewClient = LianWebViewClient(
+                                    context = ctx,
+                                    appId = appId,
+                                    entry = app.entry,
+                                    registry = vm.host.registry,
+                                    assets = vm.host.assets,
+                                    docs = vm.host.docs,
+                                    permissions = vm.host.permissions,
+                                    onError = { msg ->
+                                        mainHandler.post { loadError = msg }
+                                    },
+                                )
+                                activity?.let { act ->
+                                    webChromeClient = LianChromeClient(act) { callback ->
+                                        onFileChooser(callback)
+                                    }
+                                }
+                                val bridge = CapsuleBridge(
+                                    appId = appId,
+                                    appName = app.name,
+                                    webView = this,
+                                    docs = vm.host.docs,
+                                    assets = vm.host.assets,
+                                    permissions = vm.host.permissions,
+                                    registry = vm.host.registry,
+                                    saver = saver,
+                                    bentoUpdater = vm.host.bentoUpdater,
+                                )
+                                addJavascriptInterface(bridge, CapsuleBridge.NAME)
+                                bridgeRef.value = bridge
+                                webViewRef.value = this
+                                loadUrl(LianWeb.appUrl(appId, app.entry))
+                            }
+                        },
+                        update = { /* 重载由 reloadToken 触发 */ },
+                    )
+                }
+            }
+        }
+
+        if (!barVisible) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(18.dp)
+                    .align(Alignment.TopCenter)
+                    .clickable {
+                        barVisible = true
+                        revealTick++
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("⌄", fontSize = 10.sp, color = colors.inkFaint)
+            }
         }
     }
 }

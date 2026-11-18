@@ -9,6 +9,7 @@ keystore.properties
 app/src/main/assets/v1/design-system.css
 app/src/main/assets/v1/capsule-shim.js
 app/src/main/assets/privacy.md
+app/src/main/assets/bento/
 
 # 本地验收产物
 shot*.png

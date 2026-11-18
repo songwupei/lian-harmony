@@ -10,6 +10,7 @@ import com.songwupei.lian.android.data.PermissionStore
 import com.songwupei.lian.android.data.SettingsStore
 import com.songwupei.lian.android.data.SyncStateStore
 import com.songwupei.lian.android.sync.SyncEngine
+import com.songwupei.lian.android.web.BentoUpdater
 import java.io.File
 
 /**
@@ -25,6 +26,7 @@ class LianHost private constructor(context: Context) {
     val settings = SettingsStore(appContext)
     val syncState = SyncStateStore(db.writableDatabase)
     val importer = Importer(appContext, registry, docs, assets)
+    val bentoUpdater = BentoUpdater(appContext, registry)
     val sync = SyncEngine(appContext, this)
 
     companion object {

@@ -205,6 +205,12 @@ fun HomeScreen(
                     menuApp = null
                     onPermissions(app)
                 }
+                if (app.format == AppFormat.BENTO) {
+                    ActionRow("更新运行时") {
+                        menuApp = null
+                        vm.updateBentoRuntime(app)
+                    }
+                }
                 ActionRow("移除应用（数据保留）", danger = true) {
                     menuApp = null
                     confirmRemove = app

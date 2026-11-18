@@ -89,7 +89,16 @@ class Importer(
             when {
                 lower.endsWith(".capsule") -> importCapsule(file, displayName)
                 lower.endsWith(".bento.html") -> importBento(file.readText(), displayName)
-                lower.endsWith(".html") || lower.endsWith(".htm") -> importHtml(file.readText(), displayName)
+                lower.endsWith(".html") || lower.endsWith(".htm") -> {
+                    // 下载器/微信转存常把 .bento.html 改成 .html；按内容嗅探，
+                    // 否则会当普通网页导入，丢掉 BENTO 的长按「更新运行时」。
+                    val html = file.readText()
+                    if (html.contains("application/bento+json")) {
+                        importBento(html, displayName)
+                    } else {
+                        importHtml(html, displayName)
+                    }
+                }
                 looksLikeSqlite(file) -> importCapsule(file, displayName)
                 else -> {
                     val head = readHead(file, 512)

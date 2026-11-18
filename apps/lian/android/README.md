@@ -1,11 +1,11 @@
 # 奁 · Android 版
 
-鸿蒙 1.1.0 的 Android 移植（Kotlin + Jetpack Compose）。与鸿蒙版：
+对齐鸿蒙 1.1.3 的 Android 移植（Kotlin + Jetpack Compose）。与鸿蒙版：
 
 - 应用名：奁
 - **applicationId**：`com.songwupei.lian.android`（可与鸿蒙版并存）
 - **产物名**：`奁-<版本>.android.apk`
-- **版本**：1.1.0 / versionCode 1010000
+- **版本**：1.1.3 / versionCode 1010003
 - 数据：应用沙箱内 SQLite + 文件，不读外部存储
 - 同步：与鸿蒙版共用同一套网盘目录（`lian-sync.json` / `data/` / `apps/` /
   `assets/` / `.history/`），两端可以互相同步
@@ -18,6 +18,9 @@
 | 导入 | 系统文件选择器、系统「用奁打开 / 分享给奁」、`files/import/` 批处理；`.html` / `.bento.html` / `.capsule` |
 | `.capsule` | 用 AndroidX 自带 SQLite 读 `app_ui` / `app_meta` / `doc_storage` / `doc_records` / `app_assets`（系统 SQLite 在部分版本上不认 `STRICT`） |
 | 运行 | WebView + `https://lian.local` 虚拟源 + `/v1/design-system.css` + 注入 `capsule-shim.js` + CSP |
+| Bento 运行时 | 长按「更新运行时」下载线上 `Bento_Slides.bento.html`；失败用 APK 内随包快照；只换 `#bento-rt` / `#bento-rt-css`，`#bento-doc` 不动 |
+| 文档内更新 | 垫片拦截 Bento 自己的 `showSaveFilePicker`，`bentoApplyRuntime` 原地替换运行时，不弹保存框；普通另存为仍走保存框 |
+| 外观 | 打开应用自动收顶栏，设置 → 外观可关；点顶部中间小箭头召回，4 秒后再收 |
 | 桥接 | collection（增删改查/计数/排序/分页/软删）、meta、assets、localStorage 镜像、`file.save`、`native.getInfo`；沿用鸿蒙的「同步调用 + `__capsuleDeliver` 回调」协议 |
 | 权限 | INTERNET 已声明；每个应用**默认断网**，权限页逐项打开；关掉时 CSP `connect-src 'self'` + 非本地请求拦截 |
 | 设置 | 主题跟随系统/浅/深；隐私政策 + 首启同意；关于 |
@@ -31,7 +34,7 @@
 cd ~/harmony/apps/lian/source/apps/lian/android
 ./build.sh            # debug
 ./build.sh release    # release（当前复用 debug 签名，内测口径）
-# 产物：dist/奁-1.1.0.android.apk
+# 产物：dist/奁-1.1.3.android.apk
 ```
 
 工具链复用咿呀毅芽那套（`~/harmony/apps/yiyayiya/.android-sdk`、`.gradle-dist`、
@@ -41,9 +44,10 @@ cd ~/harmony/apps/lian/source/apps/lian/android
 
 - `entry/src/main/resources/rawfile/v1/design-system.css`
 - `entry/src/main/resources/rawfile/v1/capsule-shim.js`
+- `entry/src/main/resources/rawfile/bento/Bento_Slides.bento.html`
 
-设计系统和桥接垫片**只有一份来源**，改它们只改鸿蒙侧。Android 隐私政策是
-`privacy-android.md`（平台口径不同：Keystore / INTERNET / 没有运行时更新），
+设计系统、桥接垫片和 Bento 随包运行时**只有一份来源**，改它们只改鸿蒙侧。Android 隐私政策是
+`privacy-android.md`（平台口径不同：Keystore / INTERNET / Bento 运行时更新），
 构建时复制进 assets。
 
 ## 测试
@@ -51,7 +55,7 @@ cd ~/harmony/apps/lian/source/apps/lian/android
 ### 模拟器
 
 ```bash
-adb install -r dist/奁-1.1.0.android.apk
+adb install -r dist/奁-1.1.3.android.apk
 adb shell am start -n com.songwupei.lian.android/.MainActivity
 ```
 
@@ -112,7 +116,7 @@ python3 tools/webdav_test_server.py --root .tmp/davroot --port 8099
 - **应用代码不会自动从网盘恢复**：远端有、本机没装应用时，普通同步只同步数据；
   要恢复代码，得在「网盘上的应用」里明确点「恢复」。这和鸿蒙 `syncCode`
   「本机没代码就不动远端代码」的规则一致，避免把用户主动移除的应用又拉回来。
-- 未移植 bento 运行时更新、`.lian` 打包、数据备份 JSON（同步可代替）。
+- 未移植 `.lian` 打包、数据备份 JSON（同步可代替）。
 - release 复用 debug 签名，只用于局域网内测；上架前要换 AppGallery 上传密钥。
 - `usesCleartextTraffic=true` 是为了本地测试 WebDAV / HTTP 应用；上架前建议收紧。
 - `minSdk 26`；主库用 update+insert 两步代替 SQL UPSERT（API 26 的 SQLite 3.18

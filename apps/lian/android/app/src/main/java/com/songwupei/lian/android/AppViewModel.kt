@@ -30,6 +30,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _themeMode = MutableStateFlow(ThemeMode.from(host.settings.themeMode))
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
+    private val _autoHideBar = MutableStateFlow(host.settings.autoHideBar)
+    val autoHideBar: StateFlow<Boolean> = _autoHideBar.asStateFlow()
+
     private val _privacyAgreed = MutableStateFlow(host.settings.privacyAgreed)
     val privacyAgreed: StateFlow<Boolean> = _privacyAgreed.asStateFlow()
 
@@ -46,6 +49,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setTheme(mode: ThemeMode) {
         host.settings.themeMode = mode.name
         _themeMode.value = mode
+    }
+
+    fun setAutoHideBar(value: Boolean) {
+        host.settings.autoHideBar = value
+        _autoHideBar.value = value
     }
 
     fun agreePrivacy() {
@@ -114,6 +122,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             results.filter { it.ok }.forEach { r ->
                 // 导入成功后把焦点留在首页，不需要额外动作
             }
+        }
+    }
+
+    /** Bento 文档：下载/随包运行时，只换运行时块、不动文档内容。 */
+    fun updateBentoRuntime(app: AppManifest) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = withContext(Dispatchers.IO) {
+                host.bentoUpdater.update(app.appId)
+            }
+            _busy.value = false
+            _notice.value = Notice("「${app.name}」${result.message}", result.ok)
+            refreshApps()
         }
     }
 

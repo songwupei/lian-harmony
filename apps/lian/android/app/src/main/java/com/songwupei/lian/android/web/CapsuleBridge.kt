@@ -4,6 +4,7 @@ import android.util.Base64
 import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import com.songwupei.lian.android.data.AppFormat
 import com.songwupei.lian.android.data.AppRegistry
 import com.songwupei.lian.android.data.AssetStore
 import com.songwupei.lian.android.data.DocStore
@@ -37,6 +38,7 @@ class CapsuleBridge(
     private val permissions: PermissionStore,
     private val registry: AppRegistry,
     private val saver: DocumentSaver,
+    private val bentoUpdater: BentoUpdater,
 ) {
     private val executor = Executors.newSingleThreadExecutor()
     @Volatile
@@ -233,9 +235,52 @@ class CapsuleBridge(
     /* ---------------- 信息与诊断 ---------------- */
 
     @JavascriptInterface
-    fun infoSync(): String = ok(
-        "{\"appId\":${jsonQuote(appId)},\"apiVersion\":1,\"platform\":\"android\"}"
-    )
+    fun infoSync(): String {
+        val format = registry.readManifest(appId)?.format ?: AppFormat.BUILTIN
+        val runtimeSize = if (format == AppFormat.BENTO) {
+            bentoUpdater.runtimeSize(appId)
+        } else {
+            0
+        }
+        return ok(
+            "{" +
+                "\"appId\":${jsonQuote(appId)}," +
+                "\"apiVersion\":1," +
+                "\"platform\":\"android\"," +
+                "\"format\":${jsonQuote(format.raw)}," +
+                "\"bentoRuntimeSize\":$runtimeSize" +
+                "}"
+        )
+    }
+
+    /**
+     * Bento 文档内更新：垫片把新运行时块交进来，原地写回当前文档。
+     * 只对 BENTO 应用生效；普通保存仍走 fileSave / DocumentSaver。
+     */
+    @JavascriptInterface
+    fun bentoApplyRuntime(payload: String, callbackId: String) = dispatch(callbackId) {
+        val manifest = registry.readManifest(appId)
+            ?: throw IllegalArgumentException("应用不存在")
+        if (manifest.format != AppFormat.BENTO) {
+            throw IllegalArgumentException("这个应用不是 Bento 文档")
+        }
+        val p = parseObject(payload)
+        val rt = optString(p, "rt") ?: ""
+        val css = optString(p, "css") ?: ""
+        if (rt.isEmpty()) throw IllegalArgumentException("bentoApplyRuntime 没有运行时块")
+        if (rt.length > 2 * 1024 * 1024 || css.length > 2 * 1024 * 1024) {
+            throw IllegalArgumentException("运行时块过大")
+        }
+        val result = bentoUpdater.applyRuntime(appId, rt, css)
+        if (!result.ok) throw IllegalStateException(result.message)
+        ok(
+            "{" +
+                "\"ok\":true," +
+                "\"changed\":${result.changed}," +
+                "\"message\":${jsonQuote(result.message)}" +
+                "}"
+        )
+    }
 
     @JavascriptInterface
     fun pageError(payload: String, callbackId: String) {

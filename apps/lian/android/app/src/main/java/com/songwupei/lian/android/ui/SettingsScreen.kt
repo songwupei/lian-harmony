@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -31,6 +32,7 @@ fun SettingsScreen(
 ) {
     val colors = LocalLianColors.current
     val mode by vm.themeMode.collectAsState()
+    val autoHideBar by vm.autoHideBar.collectAsState()
 
     LianPage("设置", onBack = onBack) {
         Column(
@@ -61,6 +63,26 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(start = 4.dp),
                             )
                         }
+                    }
+                    Hairline()
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("打开应用时自动隐藏顶栏", fontSize = 15.sp, color = colors.ink)
+                            Text(
+                                "点顶部中间的小箭头召回，4 秒后再次收起",
+                                fontSize = 12.sp,
+                                color = colors.inkMuted,
+                            )
+                        }
+                        Switch(
+                            checked = autoHideBar,
+                            onCheckedChange = { vm.setAutoHideBar(it) },
+                        )
                     }
                 }
             }
