@@ -73,3 +73,6 @@ node_modules/
 # 产物，和奁的源码无关。不清掉的话 git status 永远是脏的，而 UPGRADE §4.2
 # 要的正是"出包那一刻工作区是干净的"（BUILD.json 的 gitDirty 得是 false）。
 .omc/
+
+# Android 签名配置（含密码，不要入库）
+keystore.properties
