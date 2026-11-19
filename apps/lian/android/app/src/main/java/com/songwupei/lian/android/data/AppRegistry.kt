@@ -35,6 +35,8 @@ data class AppManifest(
     val format: AppFormat,
     val importedAt: String,
     val contentHash: String,
+    /** 自升级源（STD-002）。空串 = 这个应用不支持「检查更新」。 */
+    val updateUrl: String = "",
 )
 
 data class ImportOutcome(
@@ -85,6 +87,7 @@ class AppRegistry(private val context: Context) {
                 format = AppFormat.parse(optString(o, "format")),
                 importedAt = optString(o, "importedAt") ?: "",
                 contentHash = optString(o, "contentHash") ?: "",
+                updateUrl = optString(o, "updateUrl") ?: "",
             )
         } catch (_: Exception) {
             null
@@ -104,6 +107,7 @@ class AppRegistry(private val context: Context) {
                 "format" to JsonPrimitive(manifest.format.raw),
                 "importedAt" to JsonPrimitive(manifest.importedAt),
                 "contentHash" to JsonPrimitive(manifest.contentHash),
+                "updateUrl" to JsonPrimitive(manifest.updateUrl),
             )
         )
         writeAppFile(appId, "manifest.json", o.toString())

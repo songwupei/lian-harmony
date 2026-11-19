@@ -14,7 +14,7 @@ export {
 } from './webdav/Transport';
 
 export {
-  RcpTransport, DavError, basicAuth, downloadText
+  RcpTransport, DavError, basicAuth, downloadText, downloadBytes
 } from './webdav/RcpTransport';
 
 // 同步用的存储后端抽象。和上面的 WebDavTransport 是两条线：

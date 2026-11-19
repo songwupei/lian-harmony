@@ -131,6 +131,11 @@ function packOne(htmlPath, id, name, description, outPath, assets = [], seed = n
      * 更新不了 —— 而且两台设备会各自以为自己是对的。
      */
     meta.run('app_version', version);
+    /* 自升级源放这里而不是应用代码里：换托管、换分支重打包即可，
+       应用本身一行都不用改。 */
+    if (updateUrl.length > 0) {
+      meta.run('update_url', updateUrl);
+    }
     meta.run('schema_version', SCHEMA_VERSION);
     meta.run('ui_version', '1');
     db.exec(`INSERT INTO app_meta (key, value)
@@ -206,7 +211,8 @@ const flag = (n) => {
  * 只排除前者的话 `-o /tmp/out` 里的 `/tmp/out` 会被当成输入路径，
  * 于是"批量输出到目录"这个用法会报 EISDIR。
  */
-const VALUE_FLAGS = ['-o', '--id', '--name', '--asset', '--seed', '--version'];
+const VALUE_FLAGS = ['-o', '--id', '--name', '--asset', '--seed', '--version',
+  '--update-url'];
 const inputs = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -225,7 +231,8 @@ if (inputs.length === 0) {
   pack-capsule.mjs <example.html> --id <appId> --name "<名字>" \
                     [--version 1.0.1] \
                     [--asset 图1.png --asset 图2.jpg ...] \
-                    [--seed 预置数据.json] [-o 输出.capsule]
+                    [--seed 预置数据.json] \
+                    [--update-url https://.../apps/<slug>] [-o 输出.capsule]
   pack-capsule.mjs <skill目录>...
   pack-capsule.mjs <skill目录>... -o <输出目录>
 
@@ -255,6 +262,11 @@ const explicitId = flag('--id');
 const explicitName = flag('--name');
 /* 换了内容就得给个新版本号 —— 同步引擎靠它判断应用本体有没有变（见 packOne） */
 const version = flag('--version') || '1.0.0';
+/*
+ * 自升级源。给了就写进 app_meta.update_url，容器据此决定菜单里出不出现
+ * 「检查更新」。约定见 STD-002；空着 = 这个应用不支持自升级。
+ */
+const updateUrl = flag('--update-url') || '';
 const batch = inputs.length > 1 || (!explicitId && inputs[0] && existsSync(join(inputs[0], 'SKILL.md')));
 
 const jobs = [];

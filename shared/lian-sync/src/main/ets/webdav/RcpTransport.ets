@@ -264,6 +264,41 @@ export async function downloadText(url: string, timeoutMs: number = 60000): Prom
 }
 
 /**
+ * 下载一个公开 URL 的**字节**内容。
+ *
+ * 和 `downloadText` 同一条路，只是不解码 —— `.capsule` 是 SQLite 二进制，
+ * 当文本解出来再拼回去必然坏掉。
+ */
+export async function downloadBytes(url: string,
+  timeoutMs: number = 60000): Promise<ArrayBuffer> {
+  const session: rcp.Session = rcp.createSession({
+    requestConfiguration: {
+      transfer: {
+        timeout: { connectMs: 10000, transferMs: timeoutMs },
+        autoRedirect: true,
+        maxAutoRedirects: 3
+      }
+    }
+  });
+  try {
+    const req: rcp.Request = new rcp.Request(url, 'GET');
+    req.destination = 'array-buffer';
+    const resp: rcp.Response = await session.fetch(req);
+    if (resp.statusCode !== 200) {
+      throw new DavError(resp.statusCode, `下载失败：${describeStatus(resp.statusCode)}`);
+    }
+    return resp.body !== undefined ? resp.body : new ArrayBuffer(0);
+  } catch (err) {
+    if (err instanceof DavError) {
+      throw err;
+    }
+    throw new DavError(0, `连不上 ${url}`, err);
+  } finally {
+    session.close();
+  }
+}
+
+/**
  * 把 `邮箱:应用密码` 编成 Basic 认证头。
  *
  * 坚果云只认这种形式 —— **不是登录密码**，是在网页版「账户信息 → 安全选项」

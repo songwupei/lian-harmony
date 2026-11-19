@@ -10,6 +10,7 @@ import { OpenResult } from '../services/FileOpener';
 import { Lacquer } from '../components/Tokens';
 import { Theme } from '../services/Theme';
 import { UpdateResult } from '../services/BentoUpdater';
+import { CapsuleUpdateResult } from '../services/CapsuleUpdater';
 import { PackedApp } from '../services/CapsuleExporter';
 import { SaveOutcome } from '../services/FileExporter';
 import { readAllBytes } from '../services/FileAccess';
@@ -320,6 +321,17 @@ struct Index {
         this.updateRuntime(app);
       });
     }
+    /*
+     * 胶囊的「检查更新」。只在应用**自己声明过** updateUrl 时出现 ——
+     * 没有更新源的应用，这个按钮点了必然失败，就不该给用户看。
+     * 和 bento 那条一样，纯本地回退线（ONLINE=false）整项不出现。
+     */
+    if (ONLINE && app.format === AppFormat.CAPSULE && app.updateUrl.length > 0) {
+      buttons.push({ text: '检查更新', color: Lacquer.GILT });
+      actions.push(() => {
+        this.updateCapsule(app);
+      });
+    }
     buttons.push({ text: '移除', color: Lacquer.ACCENT });
     actions.push(() => {
       this.removeApp(app);
@@ -368,7 +380,9 @@ struct Index {
         : '导出会存成一份 .bento.html。移除会删掉应用，数据留在奁里。';
     }
     if (app.format === AppFormat.CAPSULE) {
-      return '导出会把界面和存档打包回一个 .capsule。移除会删掉应用，数据留在奁里。';
+      return app.updateUrl.length > 0
+        ? '导出会把界面和存档打包回一个 .capsule；「检查更新」只换代码，存档不动。'
+        : '导出会把界面和存档打包回一个 .capsule。移除会删掉应用，数据留在奁里。';
     }
     if (app.format === AppFormat.HTML) {
       // 说清"数据不在文件里"—— 这是用户唯一会踩到的坑：
@@ -430,6 +444,29 @@ struct Index {
     this.notice = packed.summary.length > 0
       ? `已导出「${r.name}」（${packed.summary}）`
       : `已导出「${r.name}」`;
+  }
+
+  /**
+   * 检查并安装胶囊应用的更新。
+   *
+   * 下载 → 校验 → 交给导入器换代码，全程不碰用户数据。
+   * 逻辑在 CapsuleUpdater 里；这里只管提示和刷新列表。
+   */
+  private updateCapsule(app: AppManifest): void {
+    this.noticeOk = true;
+    this.notice = `正在检查「${app.name}」的更新…`;
+    LianHost.get().capsuleUpdater().update(app.appId).then((r: CapsuleUpdateResult) => {
+      this.noticeOk = r.ok;
+      this.notice = `「${app.name}」${r.message}`;
+      if (r.changed) {
+        /* 版本号变了，卡片上那行要跟着变 */
+        this.refresh();
+        this.lightUp(app.appId);
+      }
+    }).catch((err: BusinessError) => {
+      this.noticeOk = false;
+      this.notice = `更新失败：${err.message}`;
+    });
   }
 
   /**

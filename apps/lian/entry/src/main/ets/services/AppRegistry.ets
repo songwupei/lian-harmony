@@ -53,6 +53,13 @@ export interface AppManifest {
    */
   contentHash: string;
   /**
+   * 自升级源（`app.json` 的 `updateUrl`，经 `app_meta.update_url` 带下来）。
+   *
+   * 空串 = 这个应用不支持「检查更新」，菜单里不会出现那一项。
+   * 约定见 STD-002；换了托管地址重打包即可，应用代码不用动。
+   */
+  updateUrl: string;
+  /**
    * 来源：`user` = 用户导入，`sample` = 随包示例，空串 = 老目录。
    *
    * `RetiredSamples` 只清退非 `user` 的旧示例。没有这个字段的话，
@@ -139,6 +146,7 @@ function fallbackManifest(appId: string): AppManifest {
     format: AppFormat.BUILTIN,
     importedAt: '',
     contentHash: '',
+    updateUrl: '',
     origin: ''
   };
 }
@@ -389,6 +397,8 @@ export class AppRegistry {
         importedAt: typeof o['importedAt'] === 'string' ? o['importedAt'] as string : '',
         // 老目录没有这个字段 → 空串，同步那边会退回老判断
         contentHash: typeof o['contentHash'] === 'string' ? o['contentHash'] as string : '',
+        // 老应用目录没有这个字段 → 空串，菜单里不出现「检查更新」
+        updateUrl: typeof o['updateUrl'] === 'string' ? o['updateUrl'] as string : '',
         // 老目录没有这个字段 → 空串，清退逻辑按旧示例处理
         origin: typeof o['origin'] === 'string' ? o['origin'] as string : ''
       };

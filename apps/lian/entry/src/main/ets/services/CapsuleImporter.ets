@@ -2,7 +2,7 @@ import { relationalStore } from '@kit.ArkData';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { AppFormat, AppRegistry } from './AppRegistry';
+import { AppFormat, AppManifest, AppRegistry } from './AppRegistry';
 import { LocalStorageApi } from '../bridge/LocalStorageApi';
 import { ASSETS_TABLE, DOC_RECORDS, RdbManager, assertCollectionName, rdbRootOf } from '../db/RdbManager';
 import { WriteBatcher } from '../db/WriteBatcher';
@@ -320,6 +320,11 @@ export class CapsuleImporter {
       const dir: string = this.registry.appDirOf(appId);
       // 这一行决定了后面要不要灌数据 —— 必须在写 manifest 之前判断
       const isFirstImport: boolean = !fs.accessSync(`${dir}/manifest.json`);
+      /*
+       * 上一份 manifest。新包里没声明 `update_url` 时把旧地址继承下来 ——
+       * 作者某次打包忘了带 `--update-url`，不能让这个应用从此再也检查不了更新。
+       */
+      const previous: AppManifest | null = this.registry.readManifest(appId);
       if (!fs.accessSync(dir)) {
         fs.mkdirSync(dir, true);
       }
@@ -341,6 +346,9 @@ export class CapsuleImporter {
          * 示例就这么中过一次，内容从 7460 字节变成 8026，版本还是 1.0.0）。
          */
         contentHash: contentHash(html),
+        /* 自升级源。新包没带就沿用旧的（见上面 previous 那段）。 */
+        updateUrl: meta.get('update_url') ??
+          (previous !== null ? previous.updateUrl : ''),
         /*
          * 来源。RetiredSamples 只清 `sample`/空串（老目录），
          * 用户自己导入的同名应用（比如电梯游戏）不会被当成测试数据清掉。

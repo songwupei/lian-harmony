@@ -199,6 +199,9 @@ class Importer(
 
             val appId = "capsule.app-${shortHash(name)}"
             val isFirst = !registry.isInstalled(appId)
+            // 新包没声明 update_url 时沿用旧地址 —— 作者漏了参数，
+            // 不能让这个应用从此再也检查不了更新（STD-002 R7）
+            val previous = registry.readManifest(appId)
             val description = describeBundle(storage.size, records.size)
 
             registry.writeAppFile(appId, "index.html", html)
@@ -213,6 +216,7 @@ class Importer(
                     format = AppFormat.CAPSULE,
                     importedAt = nowIso(),
                     contentHash = contentHash(html),
+                    updateUrl = meta["update_url"] ?: previous?.updateUrl ?: "",
                 )
             )
 

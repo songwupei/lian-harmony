@@ -138,6 +138,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 检查并安装胶囊应用的更新（STD-002）。逻辑在 CapsuleUpdater 里。 */
+    fun updateCapsule(app: AppManifest) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = withContext(Dispatchers.IO) {
+                host.capsuleUpdater.update(app.appId)
+            }
+            _busy.value = false
+            _notice.value = Notice("「${app.name}」${result.message}", result.ok)
+            refreshApps()
+        }
+    }
+
     fun removeApp(appId: String) {
         val removed = host.registry.remove(appId)
         refreshApps()

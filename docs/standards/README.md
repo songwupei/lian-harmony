@@ -7,6 +7,7 @@
 |---|---|---|---|---|
 | STD-000 · 应用身份与命名 | 1.1 | 不适用 | `086e728f` | `~/harmony/standards/STD-000-app-identity.md` |
 | STD-001 · 备份文件格式（跨应用） | 1.2 | 1 | `10bfd190` | `~/harmony/standards/STD-001-backup-format.md` |
+| STD-002 · 胶囊自升级（更新源协议） | 1.0 | 1 | `e28a7e29` | `~/harmony/standards/STD-002-capsule-update.md` |
 
 刷新：`bash ~/harmony/standards/tools/sync-standards.sh`　
 体检：`bash ~/harmony/standards/tools/standards-status.sh`

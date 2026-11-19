@@ -211,6 +211,16 @@ fun HomeScreen(
                         vm.updateBentoRuntime(app)
                     }
                 }
+                /*
+                 * 胶囊的「检查更新」。只在应用自己声明过 updateUrl 时出现 ——
+                 * 没有更新源的应用，这个按钮点了必然失败，就不该给用户看。
+                 */
+                if (app.format == AppFormat.CAPSULE && app.updateUrl.isNotEmpty()) {
+                    ActionRow("检查更新") {
+                        menuApp = null
+                        vm.updateCapsule(app)
+                    }
+                }
                 ActionRow("移除应用（数据保留）", danger = true) {
                     menuApp = null
                     confirmRemove = app

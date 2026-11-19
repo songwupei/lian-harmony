@@ -15,6 +15,7 @@ import { HtmlImporter } from './HtmlImporter';
 import { ImportOutcome } from './CapsuleImporter';
 import { FileOpener } from './FileOpener';
 import { BentoUpdater } from './BentoUpdater';
+import { CapsuleUpdater } from './CapsuleUpdater';
 import { FileExporter } from './FileExporter';
 import { CapsuleExporter } from './CapsuleExporter';
 import { Permissions } from './Permissions';
@@ -51,6 +52,8 @@ export class LianHost {
   private html: HtmlImporter | null = null;
   private opener: FileOpener | null = null;
   private bentoUpdate: BentoUpdater | null = null;
+  /** 胶囊自升级。字段名避开同名的 getter（ArkTS 共用一个命名空间）。 */
+  private capsuleUpdate: CapsuleUpdater | null = null;
   /** 导出器。字段名去掉 er 后缀，和同名的 getter 拉开距离 —— ArkTS 里
    *  字段和方法共用一个命名空间，撞了会报 Duplicate identifier。 */
   private exporter: FileExporter | null = null;
@@ -90,6 +93,8 @@ export class LianHost {
     this.html = new HtmlImporter(context, this.appRegistry);
     this.opener = new FileOpener(context, this.importer, this.bento, this.html);
     this.bentoUpdate = new BentoUpdater(this.appRegistry, this.appContext());
+    this.capsuleUpdate = new CapsuleUpdater(this.appRegistry, this.importer,
+      this.appContext());
     this.exporter = new FileExporter(context);
     this.packager = new CapsuleExporter(context, this.appRegistry, this.rdb);
     // 同步配置。**必须在任何 load/save 之前** —— 它自己会检查并抛异常，
@@ -193,6 +198,14 @@ export class LianHost {
       throw new Error('LianHost 尚未初始化');
     }
     return this.html;
+  }
+
+  /** 胶囊自升级。应用菜单里的「检查更新」用它。 */
+  capsuleUpdater(): CapsuleUpdater {
+    if (this.capsuleUpdate === null) {
+      throw new Error('LianHost 尚未初始化');
+    }
+    return this.capsuleUpdate;
   }
 
   bentoUpdater(): BentoUpdater {

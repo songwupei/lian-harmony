@@ -3,6 +3,7 @@ package com.songwupei.lian.android
 import android.content.Context
 import com.songwupei.lian.android.data.AppRegistry
 import com.songwupei.lian.android.data.AssetStore
+import com.songwupei.lian.android.data.CapsuleUpdater
 import com.songwupei.lian.android.data.DocStore
 import com.songwupei.lian.android.data.Importer
 import com.songwupei.lian.android.data.LianDatabase
@@ -27,6 +28,7 @@ class LianHost private constructor(context: Context) {
     val syncState = SyncStateStore(db.writableDatabase)
     val importer = Importer(appContext, registry, docs, assets)
     val bentoUpdater = BentoUpdater(appContext, registry)
+    val capsuleUpdater = CapsuleUpdater(appContext, registry, importer)
     val sync = SyncEngine(appContext, this)
 
     companion object {
