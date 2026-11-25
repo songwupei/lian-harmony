@@ -44,17 +44,29 @@ APP 备案下来了（`京ICP备2026072169号-3A`，APP 名「奁 lián」；备
 一条与实现不符的政策比没有更糟。升版本会让 1.1.x 老用户在升级后看一次
 「隐私政策更新」屏，这是有意的。
 
+### 出包（2026-11-25 已完成）
+
+- [x] `bin/release.sh lian market` 出包并归档到 `releases/1.1.5/`：
+      `奁-1.1.5.app` / `.hap` / `BUILD.json`（commit `b60627c`，
+      `gitDirty: false`；`.app` 2bf5c621…、`.hap` d36bcc10…）
+- [x] `--require-beian` 闸门放行；HAP 与 `.app` 各自 `verify-app success`；
+      `module.json` 里 1.1.5 / 1010005 / release / 仅 INTERNET / 无随包示例；
+      `modules.abc` 里能搜到备案号
+- [x] `store-check.sh lian` → **没有硬伤**
+- [x] 发隐私页：`apps/app-publish/bin/build-pages.sh lian`（pages 推到
+      `d65c492`，线上有备案号和「检查更新」一节）
+- [x] 打 tag `v1.1.5`（指到 `b60627c`）
+- 顺手修了 `build-and-sign.sh` 的验签误报（`grep -q` + `pipefail` 的
+  SIGPIPE；包本身一直是过的）
+
 ### 还没做
 
-- [ ] 发隐私页：`apps/app-publish/bin/build-pages.sh lian`（推到 Codeberg
-      Pages，约 1–3 分钟生效）
 - [ ] 商店截图重拍：关于页备案号、隐私更新屏各要一张；大屏槽同样要重拍
 - [ ] `store/listing.md` §八 填**一组专用坚果云测试账号**（审核结束后撤销）
 - [ ] 真机实测：全新安装 → 首页空盒子 → 设置 → 关于显示备案号、点开工信部；
       装 1.1.4 盖装 1.1.5 → 出现一次隐私政策更新 → 同意后不再出现
 - [ ] AGC 提审：按**联网应用**填核准（备案）信息（大陆 +
       `京ICP备2026072169号-3A`），**不要勾「APP为单机APP」**
-- [ ] 打 tag `v1.1.5`
 
 ---
 
