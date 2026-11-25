@@ -244,11 +244,18 @@ java -jar "$SIGN_TOOL" sign-app \
 # 签完立刻验一次。签名工具报 "sign-app success" 只说明它把签名块**写进去了**，
 # 不代表写进去的东西自洽 —— 验签是独立的一次检查，几秒钟的事。发布流程里
 # "签了但没验"是最不该省的一步：提审被打回来才知道，代价是一轮审核周期。
+#
+# **输出要先整段收下来再判断，不要写成 `... | grep -q`**：`grep -q` 一命中
+# 就退出，上游的 java/tee 吃到 SIGPIPE，配上 `pipefail` 就把「验签通过」
+# 判成失败。（2026-11-25 出 1.1.5 时连踩两次：先是 /dev/stderr 解析不到，
+# 改成 tee >&2 之后又栽在 SIGPIPE 上。包本身一直是验签过的。）
 echo "==> 验签"
 VERIFY_TMP="$(mktemp -d)"
-if java -jar "$SIGN_TOOL" verify-app -inFile "$OUT_SIGNED" \
+VERIFY_OUT="$(java -jar "$SIGN_TOOL" verify-app -inFile "$OUT_SIGNED" \
      -outCertChain "$VERIFY_TMP/chain.cer" -outProfile "$VERIFY_TMP/p.p7b" 2>&1 \
-   | tail -3 | tee /dev/stderr | grep -q "verify-app success"; then
+   | tail -3)"
+printf '%s\n' "$VERIFY_OUT" >&2
+if printf '%s' "$VERIFY_OUT" | grep -q "verify-app success"; then
   echo "==> 验签通过"
 else
   echo "!! 验签失败。这个包不能提审。" >&2
