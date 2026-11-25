@@ -41,8 +41,10 @@
 
 **还没做的**：`.capsule` 里的资产导出。（网盘同步 2026-10-08 落地；1.1.0 起
 市场版也是**联网版**：默认本地存储 + 可选网盘同步，按「联网应用（含用户
-自配 WebDAV）」申报 APP 备案。不经过网络的整机导出 / 导入在
-`services/DataExport`，两个版本都保留。审核历史见 `replay/` 与 `TODO.md`。）
+自配 WebDAV）」申报 APP 备案 —— **2026-11-25 备案通过，
+`京ICP备2026072169号-3A`**，1.1.5 是首个能带号出正式市场包的版本。不经过
+网络的整机导出 / 导入在 `services/DataExport`，两个版本都保留。审核历史见
+`replay/` 与 `TODO.md`。）
 
 ## 分支
 
@@ -52,10 +54,10 @@
 2026-11-10 退役 —— 不再合并、不再用于出市场包，源码留在分支上作退路。
 
 ```bash
-# 正式提审：备案号没填会被 --require-beian 拒绝
+# 正式提审：备案号为空会被 --require-beian 拒绝（1.1.5 起已回填，闸门放行）
 apps/lian/tools/build-and-sign.sh --release --require-beian
 
-# 内部测试包（备案号可以先空着）
+# 内部测试包（可以不带备案闸门）
 apps/lian/tools/build-and-sign.sh --release
 ```
 

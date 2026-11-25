@@ -24,7 +24,8 @@
 不再合并、不再用于出市场包；`main` 留在原地没动。
 
 **提审包从 `harmony` 出**，正式提审走 `--release --require-beian`；
-`services/Beian.ets` 的备案号空着会被闸门拒绝。1.0.4 的教训见
+`services/Beian.ets` 的备案号空着会被闸门拒绝（2026-11-25 已填
+`京ICP备2026072169号-3A`，1.1.5 起放行）。1.0.4 的教训见
 `replay/1.0.4.md`，1.1.0 的做法见 `TODO.md` 的 1.1.0 一节。
 
 ```bash

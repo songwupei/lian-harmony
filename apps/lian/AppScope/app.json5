@@ -49,8 +49,12 @@
     // 下载清单 → 比版本 → 下胶囊 → 校验 SHA-256 → 交给导入器换代码（存档不动）。
     // 更新源由应用自己在 app.json 里用 updateUrl 声明，容器不维护名单。
     // HarmonyOS 要求它只能增不能减，改版本时两个字段一起改。
-    "versionCode": 1010004,
-    "versionName": "1.1.4",
+    // **2026-11-25 → 1.1.5**：APP 备案号下来了（京ICP备2026072169号-3A），
+    // 回填 services/Beian.ets —— 首次能出「关于」页带备案号的正式市场包
+    // （`--require-beian` 闸门放行）。隐私政策补上 1.1.4 新增的「检查更新」
+    // 联网路径，政策版本升到 2026-11-25-capsule-update（老用户重看一次）。
+    "versionCode": 1010005,
+    "versionName": "1.1.5",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

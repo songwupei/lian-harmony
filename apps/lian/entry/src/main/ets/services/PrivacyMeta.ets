@@ -11,14 +11,19 @@
  * 变化 —— 按《个人信息保护法》重新告知并取得同意。用户可以选
  * 「仅使用本地功能」，那会清掉本机的网盘配置（**云端数据不动**）。
  *
+ * 2026-11-25（1.1.5）：补上 1.1.4 新增的第四条联网路径 —— 胶囊应用的
+ * 「检查更新」（按应用自己声明的 `updateUrl` 下载清单和新版本，只换代码、
+ * 数据不动）。政策文字新增了这一条，属于**新的出网去向**，按处理方式
+ * 变化再告知一次；同时回填 APP 备案号（京ICP备2026072169号-3A）。
+ *
  * 与 `pages/Settings` 隐私一节的日期、线上 `store/privacy.md` 的生效日期
  * 保持一致。只改文字、不改处理方式时**不必**改这个版本号 —— 不然每次
  * 改个标点都要打扰一遍所有老用户。
  */
-export const PRIVACY_VERSION: string = '2026-11-10-online';
+export const PRIVACY_VERSION: string = '2026-11-25-capsule-update';
 
 /** 应用内「隐私政策更新」屏显示的更新日期 */
-export const PRIVACY_UPDATED_AT: string = '2026-11-10';
+export const PRIVACY_UPDATED_AT: string = '2026-11-25';
 
 /** preferences 里记录「用户已同意到哪个版本」的键 */
 export const PRIVACY_VERSION_KEY: string = 'privacy.version';
