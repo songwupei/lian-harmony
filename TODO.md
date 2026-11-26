@@ -1668,3 +1668,7 @@ grep "A00000/com.songwupei.lian" /tmp/hilog.log
 
 屏幕 1260×2720。签名 alias 是 `habit-debug`。
 `signature/` 已被 gitignore 覆盖，提交前仍要确认一次没有 p12/p7b/cer 混进去。
+
+> 截图 02/04 里的构建戳是 `2026-11-26 19:06 · 82a47d7`（那次 clean 构建）。
+> 之后若再改代码/提交并重出包，构建戳会变；要么就用 `82a47d7` 出包，
+> 要么出包后把这两张按新戳重拍（其它 WIP 同上）。
