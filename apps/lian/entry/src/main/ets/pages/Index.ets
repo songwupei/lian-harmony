@@ -1,5 +1,4 @@
 import { promptAction, router } from '@kit.ArkUI';
-import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppFormat, AppManifest, formatLabel } from '../services/AppRegistry';
@@ -14,11 +13,7 @@ import { CapsuleUpdateResult } from '../services/CapsuleUpdater';
 import { PackedApp } from '../services/CapsuleExporter';
 import { SaveOutcome } from '../services/FileExporter';
 import { readAllBytes } from '../services/FileAccess';
-import { Privacy } from '../services/Privacy';
-import { PRIVACY_UPDATED_AT } from '../services/PrivacyMeta';
-import { SyncConfig } from '../services/sync/SyncConfig';
 import { ONLINE } from '../services/Cap';
-import { openUrl, PRIVACY_URL } from '../services/Links';
 
 const TAG: string = 'Index';
 
@@ -79,25 +74,6 @@ struct Index {
   /** 刚导入的应用 id —— 它会被短暂点亮，然后落回常态 */
   @State litId: string = '';
   /**
-   * 首启隐私门槛的两个状态（弹窗见 privacyGate 那段注释）。
-   *
-   * 两个分开而不是合成一个，是因为**读 preferences 需要时间**：读出来
-   * 之前既不能渲染首页（万一是"没同意"，用户不该看到任何内容），也不能
-   * 弹窗（万一是"同意过"，不该闪一下）。读完了才知道该走哪条路。
-   */
-  @State privacyChecked: boolean = false;
-  @State privacyAgreed: boolean = false;
-  /**
-   * 同意过旧版政策、需要看一次「隐私政策更新」吗？
-   *
-   * 1.0.x 老用户的 preferences 里只有 `privacy.agreed`、没有政策版本号，
-   * 升级到 1.1.0 后会命中这里。首次安装的人同意首启门槛时已经记下了
-   * 当前版本，不会再看到这一屏（见 services/Privacy 的类注释）。
-   */
-  @State privacyNeedsUpdate: boolean = false;
-  /** 更新屏上「仅使用本地功能」失败时的提示。空串 = 没有错误 */
-  @State privacyMsg: string = '';
-  /**
    * 当前是不是深色。
    *
    * 必须是 @State：Theme 是普通类，改它不会触发 UI 重建，按钮上的字就不会变。
@@ -112,8 +88,20 @@ struct Index {
   @StorageProp('lianLayoutWide') layoutWide: boolean = false;
 
   aboutToAppear(): void {
+    /*
+     * 这里**不再做任何隐私同意检查**。
+     *
+     * 2026-11-26 审核打回：「应用出现两个隐私弹窗」—— 应用市场侧的标准化
+     * 隐私声明托管服务已经在首次启动时弹了一次系统弹窗，应用自己再做一个
+     * 首启门槛就是第二次。FAQ（agc-help-privacy-policy-faq-0000002342315628）
+     * 的要求是：**删除自行构建的隐私声明弹窗**，同意/拒绝与重新签署都交给
+     * 托管服务；应用内只保留用户主动查看的政策正文（设置 → 隐私）。
+     *
+     * 所以这里没有「读同意状态 → 决定渲染哪一屏」的等待：首页直接出来。
+     * 别再加回来 —— 加了就是第三次审核打回。历史实现见 1.1.5 及以前的
+     * `services/Privacy.ets`（已删除）。
+     */
     this.waitForHost(0);
-    this.readPrivacy();
   }
 
   /**
@@ -143,29 +131,6 @@ struct Index {
       // refresh() 自己吞 scan 的异常；这里只兜"连它都挂了"
       hilog.error(0x0000, TAG, '回首页重扫应用失败: %{public}s', JSON.stringify(err));
     }
-  }
-
-  /**
-   * 读「隐私政策同意过没有」。**不挡首屏、不等在这里** —— 它毫秒级返回，
-   * 而真正让首屏等待的是容器初始化（`waitForHost` 那 50×100ms 的轮询）。
-   * 两边并发跑，谁慢等谁。
-   */
-  private readPrivacy(): void {
-    const ctx: common.UIAbilityContext =
-      this.getUIContext().getHostContext() as common.UIAbilityContext;
-    Privacy.init(ctx).then(() => {
-      this.privacyAgreed = Privacy.isAgreed();
-      // 纯本地回退线（ONLINE=false）没有新增联网能力，不需要为 1.1.0 的
-      // 网盘变化打扰老用户；市场版和自用版（ONLINE=true）要。
-      this.privacyNeedsUpdate = ONLINE && Privacy.needsUpdate();
-      this.privacyChecked = true;
-    }).catch((err: BusinessError) => {
-      // Privacy.init 自己吞异常，这里只兜住"连它都挂了"的情况。
-      // 朝安全方向倒：保持 agreed=false（弹窗再出现一次只是多一次打扰，
-      // 反过来就是 7.5 打回的那条）。
-      this.privacyChecked = true;
-      hilog.error(0x0000, TAG, '读隐私同意状态失败: %{public}s', JSON.stringify(err));
-    });
   }
 
   private waitForHost(attempt: number): void {
@@ -847,347 +812,25 @@ struct Index {
     .padding({ left: Lacquer.GUTTER, right: Lacquer.GUTTER, top: 20 })
   }
 
-  /**
-   * 首次启动的隐私政策提示（《审核指南》7.5）。
-   *
-   * ## 为什么是一整页，不是普通弹窗
-   *
-   * 7.5 要的是"在首次启动时**以显著方式**提示"。做成能划掉、能点外部关闭的
-   * 软弹窗，等于给了一条"没读过政策就用上应用"的后门。这一页铺满整屏、
-   * 没有关闭路径 —— 只有「同意并继续」和「不同意（退出应用）」。
-   *
-   * ## 三个入口的分量和顺序是刻意的
-   *
-   * 「查看《隐私政策》全文」在最上面、同意之前 —— **读原文必须发生在表态
-   * 之前**，顺序不能反。用系统浏览器打开（和设置页同一条路）：地址栏可见，
-   * 用户能自己核对这是哪个应用的页面。
-   *
-   * 「同意并继续」是唯一的实心按钮，和首页的打开按钮同一形制（漆盒上的
-   * 铜扣）；「不同意」是描边、次级色 —— 分量轻一档但同样看得见。
-   *
-   * 摘要和设置页「隐私」一节、线上完整版是同一内容的三份副本，
-   * 改一处要想着另外两处（services/Privacy 的注释里也是这么写的）。
-   */
-  @Builder
-  privacyGate() {
-    Column() {
-      Column() {
-        Text('隐私政策提示')
-          .fontSize(Lacquer.SIZE_NAME)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(Lacquer.INK)
-          .width('100%')
-
-        Text('欢迎使用「奁 lián」。开始之前，请阅读并同意《隐私政策》。')
-          .fontSize(Lacquer.SIZE_BODY)
-          .lineHeight(22)
-          .fontColor(Lacquer.INK)
-          .width('100%')
-          .margin({ top: 12 })
-
-        /*
-         * 首启这一屏的摘要**按 ONLINE 出两份**。1.1.0 起市场版与自用版都是
-         * ONLINE=true（默认本地 + 可选网盘同步）；ONLINE=false 只剩下已退役的
-         * 1.0.5 纯本地回退线。两边的说法都必须和实现一致 —— 隐私声明和实现
-         * 不一致，本身就是审核问题（见 Settings 隐私节与线上完整版的同步要求）。
-         */
-        Text(ONLINE
-          ? ('· 不收集任何个人信息：没有账号、没有统计、没有崩溃上报，' +
-            '也没有属于奁的服务器\n\n' +
-            '· 你导入的文件和它们的全部数据默认只存在这台设备上\n\n' +
-            '· 奁自己联网只有两处：「更新 bento 运行时」（点了才下载）和' +
-            '「网盘同步」（默认不开；你自己填了网盘账号才会发生，数据直传' +
-            '你自己的网盘，不经过我们）\n\n' +
-            '· 你导入的应用要联网，还需要你在「长按应用 → 权限」里逐项同意；' +
-            '不同意就发不出请求')
-          : ('· 不收集任何个人信息：没有账号、没有统计、没有崩溃上报，' +
-            '也没有属于奁的服务器\n\n' +
-            '· 你导入的文件和它们的全部数据只存在这台设备上\n\n' +
-            '· 这个应用不联网：没有网络功能，也不会发出任何网络请求\n\n' +
-            '· 换设备或备份：用「设置 → 数据备份」导出成一个文件带走'))
-          .fontSize(13)
-          .lineHeight(21)
-          .fontColor(Lacquer.INK_MUTED)
-          .width('100%')
-          .margin({ top: 12 })
-
-        Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
-          .margin({ top: 16, bottom: 2 })
-        Row() {
-          Text('查看《隐私政策》全文')
-            .fontSize(Lacquer.SIZE_BODY)
-            .fontColor(Lacquer.GILT)
-            .layoutWeight(1)
-          Text('›')
-            .fontSize(18)
-            .fontColor(Lacquer.INK_FAINT)
-        }
-        .width('100%')
-        .padding({ top: 12, bottom: 12 })
-        .onClick(() => {
-          openUrl(this.getUIContext().getHostContext() as common.UIAbilityContext,
-            PRIVACY_URL);
-        })
-
-        Row() {
-          Text('同意并继续')
-            .fontSize(16)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(Lacquer.INK)
-            .letterSpacing(0.4)
-        }
-        .width('100%')
-        .height(50)
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(Lacquer.ACCENT)
-        .borderRadius(Lacquer.RADIUS_PILL)
-        .onClick(() => {
-          Privacy.agree();
-          this.privacyAgreed = true;
-        })
-
-        Row() {
-          Text('不同意')
-            .fontSize(15)
-            .fontColor(Lacquer.INK_MUTED)
-        }
-        .width('100%')
-        .height(48)
-        .justifyContent(FlexAlign.Center)
-        .borderRadius(Lacquer.RADIUS_PILL)
-        .border({ width: 1, color: Lacquer.HAIRLINE })
-        .margin({ top: 10 })
-        .onClick(() => {
-          const ctx: common.UIAbilityContext =
-            this.getUIContext().getHostContext() as common.UIAbilityContext;
-          ctx.terminateSelf().catch((err: BusinessError) => {
-            hilog.error(0x0000, TAG, '退出失败: %{public}s', JSON.stringify(err));
-          });
-        })
-      }
-      .width('100%')
-      /*
-       * 版心。平板横屏下这一屏会被拉成 1400vp 宽的一整段文字 —— 那不是
-       * "更宽敞"，是根本读不下去。窄屏上这条无效（窗口本来就 < 720）。
-       */
-      .constraintSize({ maxWidth: Lacquer.CONTENT_MAX })
-      .padding(20)
-      .backgroundColor(Lacquer.SURFACE)
-      .borderRadius(Lacquer.RADIUS_PANEL)
-      .border({ width: 1, color: Lacquer.HAIRLINE })
-    }
-    .width('100%')
-    .height('100%')
-    /* 主轴 = 竖直，这一句是把面板**竖着**居中 */
-    .justifyContent(FlexAlign.Center)
-    /*
-     * 交叉轴 = 水平，**这一句才管左右**。
-     *
-     * 写成显式的是有意的：Column 的 alignItems 默认就是 Center，所以它今天
-     * 是冗余的 —— 但它紧挨着一个看起来"也在居中"的 justifyContent，
-     * 少这一行的话，下一个人改这个根节点时很容易把面板弄成左对齐。
-     */
-    .alignItems(HorizontalAlign.Center)
-    .padding({ left: Lacquer.GUTTER, right: Lacquer.GUTTER })
-    .backgroundColor(Lacquer.GROUND)
-  }
-
-  /**
-   * 「仅使用本地功能」：清掉本机的网盘配置，然后记下已同意当前版本。
-   *
-   * **只动本机** —— `SyncConfig.clear()` 的注释写明了不碰网盘上的数据。
-   * 用户想表达的是"这台设备不再同步"，不是"把我的云端备份删掉"。
-   *
-   * 清配置失败时**不记同意**并留在这一屏：否则用户以为选了本地，实际
-   * 网盘配置还在，下一次打开就会自动同步 —— 那正是这一屏要防的事。
-   */
-  private async chooseLocalOnly(): Promise<void> {
-    try {
-      await SyncConfig.clear();
-    } catch (err) {
-      this.privacyMsg = '清除网盘配置失败，请稍后重试';
-      hilog.error(0x0000, TAG, '清除网盘配置失败: %{public}s', JSON.stringify(err));
-      return;
-    }
-    Privacy.agreeCurrentVersion();
-    this.privacyNeedsUpdate = false;
-  }
-
-  /**
-   * 隐私政策更新（政策版本变了才出现，每次变化只看一次）。
-   *
-   * 首启用户走 `privacyGate()`，不经过这里 —— 同意时已经把版本号记成当前版。
-   *
-   * 1.0.5 的市场版是纯本地单机；1.1.0 起把可选的网盘同步放回市场版，
-   * 并申请 INTERNET 权限。这是处理方式的变化，所以老用户启动后不能直接
-   * 进主界面，要先看到「这次改了什么」，再明确表一次态：
-   *
-   *   · 同意并继续 —— 保持原来的设置（原来没配网盘就还是本地）
-   *   · 仅使用本地功能 —— 清掉本机的网盘配置，之后不再自动同步
-   *
-   * 两个选项都会把 `privacy.version` 记成当前版本，所以只弹一次。
-   *
-   * 1.1.5 又加了一条联网路径（1.1.4 的胶囊「检查更新」），版本号随之
-   * 升到 2026-11-25 —— 1.1.x 的老用户也会看到这一屏一次。
-   */
-  @Builder
-  privacyUpdate() {
-    Scroll() {
-      Column() {
-        Column() {
-          Text('隐私政策更新')
-            .fontSize(Lacquer.SIZE_NAME)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(Lacquer.INK)
-            .width('100%')
-
-          Text(`更新日期：${PRIVACY_UPDATED_AT}`)
-            .fontSize(12)
-            .fontColor(Lacquer.INK_FAINT)
-            .width('100%')
-            .margin({ top: 4 })
-
-          Text('「奁 lián」1.1.0 新增了可选的网盘同步，1.1.4 新增了导入应用的「检查更新」。开始使用之前，请重新阅读并同意《隐私政策》。')
-            .fontSize(Lacquer.SIZE_BODY)
-            .lineHeight(22)
-            .fontColor(Lacquer.INK)
-            .width('100%')
-            .margin({ top: 12 })
-
-          Text(ONLINE
-            ? ('· 网盘同步默认不开启：只有你在「设置 → 网盘同步」里填了服务器和账号，\n' +
-              '  应用和数据才会传到你自己的网盘。不填，一个网络请求都不会发出去\n\n' +
-              '· 传出去的是应用本体、应用数据和附件；它们在你自己的网盘上是明文，\n' +
-              '  网盘账号密码用系统密钥库加密\n\n' +
-              '· 新增的「网络（INTERNET）」权限用于四处：网盘同步、\n' +
-              '  「更新 bento 运行时」、胶囊应用的「检查更新」（你点了之后\n' +
-              '  才去该应用声明的地址下载），以及你在「长按应用 → 权限」里\n' +
-              '  逐项同意后的应用联网\n\n' +
-              '· 开发者仍然没有服务器：数据由这台设备直传你的网盘，不经过我们；\n' +
-              '  没有账号、没有统计、没有广告或崩溃上报')
-            : ('· 本次只更新了隐私说明的文字，应用仍然不联网。'))
-            .fontSize(13)
-            .lineHeight(21)
-            .fontColor(Lacquer.INK_MUTED)
-            .width('100%')
-            .margin({ top: 12 })
-
-          Divider().color(Lacquer.HAIRLINE).strokeWidth(1)
-            .margin({ top: 16, bottom: 2 })
-          Row() {
-            Text('查看《隐私政策》全文')
-              .fontSize(Lacquer.SIZE_BODY)
-              .fontColor(Lacquer.GILT)
-              .layoutWeight(1)
-            Text('›')
-              .fontSize(18)
-              .fontColor(Lacquer.INK_FAINT)
-          }
-          .width('100%')
-          .padding({ top: 12, bottom: 12 })
-          .onClick(() => {
-            openUrl(this.getUIContext().getHostContext() as common.UIAbilityContext,
-              PRIVACY_URL);
-          })
-
-          Row() {
-            Text('同意并继续')
-              .fontSize(16)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(Lacquer.INK)
-              .letterSpacing(0.4)
-          }
-          .width('100%')
-          .height(50)
-          .justifyContent(FlexAlign.Center)
-          .backgroundColor(Lacquer.ACCENT)
-          .borderRadius(Lacquer.RADIUS_PILL)
-          .onClick(() => {
-            Privacy.agreeCurrentVersion();
-            this.privacyNeedsUpdate = false;
-          })
-
-          if (ONLINE) {
-            Row() {
-              Text('仅使用本地功能（清除网盘配置）')
-                .fontSize(15)
-                .fontColor(Lacquer.INK_MUTED)
-            }
-            .width('100%')
-            .height(48)
-            .justifyContent(FlexAlign.Center)
-            .borderRadius(Lacquer.RADIUS_PILL)
-            .border({ width: 1, color: Lacquer.HAIRLINE })
-            .margin({ top: 10 })
-            .onClick(() => {
-              this.chooseLocalOnly();
-            })
-          }
-
-          Row() {
-            Text('不同意，退出应用')
-              .fontSize(13)
-              .fontColor(Lacquer.INK_FAINT)
-          }
-          .width('100%')
-          .height(44)
-          .justifyContent(FlexAlign.Center)
-          .margin({ top: 6 })
-          .onClick(() => {
-            const ctx: common.UIAbilityContext =
-              this.getUIContext().getHostContext() as common.UIAbilityContext;
-            ctx.terminateSelf().catch((err: BusinessError) => {
-              hilog.error(0x0000, TAG, '退出失败: %{public}s', JSON.stringify(err));
-            });
-          })
-
-          if (this.privacyMsg.length > 0) {
-            Text(this.privacyMsg)
-              .fontSize(12)
-              .fontColor(Lacquer.ACCENT)
-              .width('100%')
-              .margin({ top: 8 })
-          }
-        }
-        .width('100%')
-        .constraintSize({ maxWidth: Lacquer.CONTENT_MAX })
-        .padding(20)
-        .backgroundColor(Lacquer.SURFACE)
-        .borderRadius(Lacquer.RADIUS_PANEL)
-        .border({ width: 1, color: Lacquer.HAIRLINE })
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Center)
-      .justifyContent(FlexAlign.Center)
-      .padding({ left: Lacquer.GUTTER, right: Lacquer.GUTTER, top: 20, bottom: 20 })
-    }
-    .width('100%')
-    .height('100%')
-    .scrollBar(BarState.Off)
-    .backgroundColor(Lacquer.GROUND)
-  }
-
   build() {
     /*
-     * 首启隐私门槛的分流（服务见 services/Privacy，弹窗见 privacyGate）。
+     * 首页直接渲染，不再有隐私弹窗分流。
      *
-     * 没读完（`Checked` 还是 false）时不渲染任何内容，只铺一块漆底色 ——
-     * 读 preferences 是毫秒级的，正常路径几乎看不见这一帧；而它挡住的
-     * 是"读出来是没同意、用户却已经看到甚至点到了首页"这种时序漏洞。
-     * 同意过的人下一帧就进 home()，背景色本来就是同一块漆底，没有跳变。
+     * 首次启动的隐私声明与同意由应用市场侧的**标准化隐私声明托管服务**
+     * 统一展示；应用自己再弹一次（首启门槛）或再拦一次（政策版本更新）
+     * 就是「应用出现两个隐私弹窗」，2026-11-26 审核已因此打回。
+     * 应用内只保留「设置 → 隐私」里用户主动查看的摘要和完整版链接。
+     *
+     * 外面这层 Column 只是 `build()` 的根容器 —— @Builder 不能直接当
+     * @Entry 的根节点（编译器要求根是容器组件），所以包一层，样式和
+     * home() 自己的底色一致，不会多出一块可见区域。
      */
-    if (!this.privacyChecked) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(Lacquer.GROUND)
-    } else if (!this.privacyAgreed) {
-      this.privacyGate()
-    } else if (this.privacyNeedsUpdate) {
-      this.privacyUpdate()
-    } else {
+    Column() {
       this.home()
     }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(Lacquer.GROUND)
   }
 }
 

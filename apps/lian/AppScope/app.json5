@@ -53,8 +53,13 @@
     // 回填 services/Beian.ets —— 首次能出「关于」页带备案号的正式市场包
     // （`--require-beian` 闸门放行）。隐私政策补上 1.1.4 新增的「检查更新」
     // 联网路径，政策版本升到 2026-11-25-capsule-update（老用户重看一次）。
-    "versionCode": 1010005,
-    "versionName": "1.1.5",
+    // **2026-11-26 → 1.1.6**：审核打回「应用出现两个隐私弹窗」。应用市场侧
+    // 的标准化隐私声明托管服务已负责首启提示与同意，1.0.1 起自建的首启隐私
+    // 门槛（services/Privacy.ets + pages/Index 的 privacyGate）和 1.1.0 起的
+    // 「隐私政策更新」屏全部删除，应用不再自行弹隐私确认；「设置 → 隐私」
+    // 的摘要与完整版链接保留，只供用户主动查阅。
+    "versionCode": 1010006,
+    "versionName": "1.1.6",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

@@ -3,7 +3,7 @@ import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
 const TAG: string = 'UiPrefs';
-/** 和 Theme / Privacy / RetiredSamples 共用同一个设置库 */
+/** 和 Theme / RetiredSamples 共用同一个设置库 */
 const STORE: string = 'lian-settings';
 const KEY_AUTO_HIDE: string = 'autoHideAppBar';
 

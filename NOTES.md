@@ -783,6 +783,10 @@ The action has been blocked.
 
 ## 四之七、1.1.0：市场版联网 + 隐私重同意
 
+> **2026-11-26 补记：下面 1–4 条描述的隐私门槛与更新屏已在 1.1.6 删除**
+> （审核打回「应用出现两个隐私弹窗」，见本节第 5 条）。保留这段是为了记住
+> 为什么加过、以及为什么不该再加回来。
+
 **不是重写同步。** WebDAV 同步在 2026-10-08 就落地并真机验证过
 （`services/sync/` + `shared/lian-sync/`）；1.0.5 是为了过审把整条路从
 市场版摘掉。1.1.0 做的是把它按市场版的要求接回来，四件事值得记：
@@ -814,6 +818,31 @@ The action has been blocked.
 
 `services/Beian.ets` 的 `BEIAN_NO` 是唯一来源；关于页和隐私节都是
 "填了才显示"，空串不留占位。正式提审用 `--require-beian` 硬拦，别靠人记得。
+
+### 5. 1.1.6 反转：删除自建隐私弹窗，交给平台托管
+
+2026-11-26 审核打回：「应用出现两个隐私弹窗」。真因不是弹窗写错了，而是
+**应用市场侧已经接入标准化隐私声明托管服务**，首启会弹一次系统隐私弹窗；
+应用自己在 1.0.1 加的首启门槛（`privacyGate`）又弹一次，1.1.0 起的
+「隐私政策更新」屏也会在老用户升级时再拦一次。FAQ 的口径很直接：
+**删除自行构建的隐私声明弹窗相关代码**，同意/拒绝/重新签署都由托管服务负责。
+
+删掉的东西：
+
+- `services/Privacy.ets`（同意状态 + 政策版本 + preferences 落盘）整个文件
+- `services/PrivacyMeta.ets`（`PRIVACY_VERSION` / `PRIVACY_UPDATED_AT`）整个文件
+- `pages/Index` 的 `privacyGate()`、`privacyUpdate()`、`chooseLocalOnly()`、
+  `readPrivacy()` 以及 `privacyChecked / privacyAgreed / privacyNeedsUpdate /
+  privacyMsg` 四个状态；`build()` 直接渲染 `home()`
+- 老用户升级时的「隐私政策更新」屏也一并去掉 —— 托管服务支持政策版本变更后
+  重新签署，应用内再拦一次就是同一类重复弹窗
+
+保留的：`pages/Settings` 的「隐私」节（政策摘要 + 完整版链接 + 备案号），
+它**不是弹窗**，只供用户主动查看；线上 `store/privacy.md` 不变。
+
+`lian-settings` 里遗留的 `privacy.agreed` / `privacy.version` 两个键不再有人
+读写，留着无害（旧版本卸载前也不会清）。别再把 `Privacy.init()` 加回来 ——
+加了就是第三个隐私弹窗。
 
 ## 五、两代应用模型
 

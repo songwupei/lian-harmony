@@ -76,3 +76,6 @@ node_modules/
 
 # Android 签名配置（含密码，不要入库）
 keystore.properties
+
+# 模拟器 / 验证过程的临时截图（证据放 apps/lian/store/evidence/，不入库）
+.shots/

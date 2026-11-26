@@ -5,7 +5,7 @@ import { AppManifest, AppRegistry } from './AppRegistry';
 
 const TAG: string = 'RetiredSamples';
 
-/** 和 Theme / Privacy 共用同一个设置库 —— 一个应用一个设置库就够了 */
+/** 和 Theme / UiPrefs 共用同一个设置库 —— 一个应用一个设置库就够了 */
 const STORE: string = 'lian-settings';
 const KEY: string = 'retired.samples.cleaned';
 
