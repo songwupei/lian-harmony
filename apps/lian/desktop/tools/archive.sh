@@ -40,8 +40,11 @@ fi
 ( cd "$DEST" && rm -f SHA256SUMS && sha256sum "${copied[@]}" > SHA256SUMS )
 
 GIT_COMMIT=$(git -C ../../.. rev-parse --short HEAD 2>/dev/null || echo "")
-GIT_DIRTY=$(git -C ../../.. status --porcelain 2>/dev/null | head -1 | awk '{print ($0!="" ? "true" : "false")}')
-GIT_DIRTY=${GIT_DIRTY:-true}
+if [ -n "$(git -C ../../.. status --porcelain 2>/dev/null)" ]; then
+  GIT_DIRTY=true
+else
+  GIT_DIRTY=false
+fi
 
 python3 - "$DEST" "$VERSION" "$GIT_COMMIT" "$GIT_DIRTY" "${copied[@]}" <<'PY'
 import hashlib, json, os, sys, datetime

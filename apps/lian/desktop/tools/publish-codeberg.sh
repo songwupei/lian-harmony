@@ -7,6 +7,7 @@
 #   ./tools/publish-codeberg.sh --apply --draft   # 建**草稿** release（不公开），便于先核对
 #   ./tools/publish-codeberg.sh --apply --release-id 14179207   # 往已有 release 追加资产
 #   ./tools/publish-codeberg.sh --apply --publish-id 14179207   # 把草稿 release 公开发布
+#   ./tools/publish-codeberg.sh --apply --release-id <id> --force  # 同名资产强制重传
 #
 # 设计成默认演练：发 release 是**对外可见**的动作，不该因为多打一个回车就
 # 发生。真正执行时才会去读 token。
@@ -29,6 +30,7 @@ STAGE="$ROOT/releases/$VERSION/dist"
 APPLY=0
 REUSE=0
 DRAFT=0
+FORCE=0
 RELEASE_ID_ARG=""
 PUBLISH_ID=""
 while [ $# -gt 0 ]; do
@@ -36,6 +38,7 @@ while [ $# -gt 0 ]; do
     --apply) APPLY=1 ;;
     --reuse) REUSE=1 ;;
     --draft) DRAFT=1 ;;
+    --force) FORCE=1 ;;
     --release-id) RELEASE_ID_ARG="${2:-}"; shift ;;
     --publish-id) PUBLISH_ID="${2:-}"; shift ;;
     -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -170,7 +173,7 @@ for f in "${staged[@]}"; do
     [ "$name" = "$f" ] || continue
     if [ "$rsize" = "$size" ]; then skip=1; break; fi
   done < /tmp/lian-assets.tsv
-  if [ "$skip" -eq 1 ]; then
+  if [ "$skip" -eq 1 ] && [ "$FORCE" -eq 0 ]; then
     echo "跳过 $f（已存在，字节数一致）"
     continue
   fi
