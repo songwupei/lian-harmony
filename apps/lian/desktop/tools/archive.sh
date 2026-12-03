@@ -57,17 +57,34 @@ for f in files:
         "bytes": os.path.getsize(p),
         "sha256": hashlib.sha256(open(p, "rb").read()).hexdigest(),
     })
+files = [a["file"] for a in arts]
+platforms = set()
+if any(f.endswith(".deb") or f.endswith(".AppImage") or ".pkg." in f or f.endswith(".tar.gz") for f in files):
+    platforms.add("linux")
+if any(f.endswith(".exe") for f in files):
+    platforms.add("windows")
+if any(f.endswith(".dmg") for f in files):
+    platforms.add("macos")
+platform = "multi" if len(platforms) > 1 else (platforms.pop() if platforms else "linux")
+
 data = {
     "app": "lian",
     "name": "奁",
     "version": version,
-    "platform": "linux" if any("linux" in a["file"] or a["file"].endswith(".deb") or ".pkg." in a["file"] for a in arts) else "multi",
+    "platform": platform,
     "arch": "x86_64",
     "gitCommit": commit,
     "gitDirty": dirty == "true",
     "builtAt": datetime.datetime.now(datetime.timezone.utc).astimezone().isoformat(timespec="seconds"),
     "signed": False,
     "artifacts": arts,
+    "notes": [
+        "桌面版 1.2.0：应用库 / 三种格式导入 / 权限 / .capsule 导出",
+        "WebDAV 同步：canonical 逐字节、合并、附件、历史回滚",
+        "STD-001 备份导入导出",
+        "Linux：deb / AppImage / 便携 tar.gz / Arch 包；Windows：NSIS；macOS：universal dmg",
+        "均未签名：Windows SmartScreen 提示，macOS 需右键打开",
+    ],
 }
 open(os.path.join(dest, "BUILD.json"), "w").write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 print(json.dumps(data, ensure_ascii=False, indent=2))

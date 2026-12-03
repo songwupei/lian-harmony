@@ -45,3 +45,6 @@ packaging/arch/*.pkg.tar.zst
 # makepkg 的中间目录（含重打包的二进制）
 packaging/arch/pkg/
 packaging/arch/src/
+
+# CI 产物/日志的临时目录
+.ci/
