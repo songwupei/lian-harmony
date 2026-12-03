@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="capsule-api-version" content="1">
+<title>断网自检</title>
+<style>body{font:14px/1.6 system-ui;margin:0;padding:18px;background:#f7f2ea;color:#2b1f18}
+pre{white-space:pre-wrap;background:#fff;border:1px solid #e6dccc;border-radius:8px;padding:12px}</style>
+</head>
+<body>
+<h1>奁 · 未授权联网时应当发不出请求</h1>
+<pre id="out">running…</pre>
+<script>
+(async function () {
+  var lines = [], pass = 0, fail = 0;
+  function check(name, cond, detail) {
+    if (cond) { pass++; lines.push('PASS  ' + name + (detail ? '  — ' + detail : '')); }
+    else { fail++; lines.push('FAIL  ' + name + (detail ? '  — ' + detail : '')); }
+  }
+  try {
+    var blocked = false;
+    try {
+      var r = await fetch('http://127.0.0.1:__PORT__/ping', { cache: 'no-store' });
+      // CSP 拦下来的请求不会到这里；真到了说明策略没生效
+      var text = await r.text();
+      blocked = false;
+      lines.push('（请求真的发出去了，收到 ' + text.length + ' 字节）');
+    } catch (e) {
+      blocked = true;
+      lines.push('（fetch 被拒：' + (e && e.name) + '）');
+    }
+    check('默认断网：fetch 被 CSP 拦住', blocked);
+  } catch (e) {
+    check('未抛异常', false, e && (e.stack || e.message));
+  }
+  var el = document.getElementById('out');
+  el.textContent = lines.join('\n') + '\n\n' + pass + ' passed, ' + fail + ' failed';
+  document.documentElement.setAttribute('data-selftest', fail ? 'fail' : 'pass');
+})();
+</script>
+</body>
+</html>

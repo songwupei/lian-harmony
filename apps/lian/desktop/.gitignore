@@ -1,0 +1,47 @@
+# 构建产物
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# 从鸿蒙工程同步过来的资源：**唯一来源是** apps/lian/entry/src/main/resources/rawfile/
+#
+# 和 Android 版同一个口径（android/build.sh 也是每次构建前 copy 一次）。
+# 不同步进版本库的理由和鸿蒙侧 .gitignore 写的一样：design-system.css 是
+# 别人产品里的资源，不该因为多了一个桌面端就多进一次仓库。
+#
+#   node tools/sync-resources.mjs
+resources/v1/
+resources/bento/
+
+# 自检的临时数据
+.selftest-data/
+
+# 本地联调产生的临时数据
+.ui-test/
+.import-test/
+*.log
+
+# 本机构建缓存（沙箱里 ~/.cargo 只读时的替代品）
+.build-cache/
+
+# 同步端到端与界面联调的临时数据
+.e2e/
+
+# 备份端到端临时数据
+.backup-e2e/
+
+# 本机联调临时目录
+.reltest/
+
+# 便携包与 Arch 打包的中间产物
+.portable/
+packaging/arch/*.tar.gz
+packaging/arch/*.pkg.tar.zst
+
+# CSP 网络测试临时数据
+.network-e2e/
+
+# makepkg 的中间目录（含重打包的二进制）
+packaging/arch/pkg/
+packaging/arch/src/

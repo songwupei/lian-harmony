@@ -1,0 +1,86 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "lian",
+  "version": "1.2.0",
+  "identifier": "com.songwupei.lian",
+  "build": {
+    "beforeDevCommand": "npm run resources && npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run resources && npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "奁",
+        "width": 1120,
+        "height": 760,
+        "minWidth": 820,
+        "minHeight": 560,
+        "center": true,
+        "resizable": true,
+        "visible": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Utility",
+    "shortDescription": "单文件 HTML 应用容器",
+    "longDescription": "奁（lián）把 .html / .bento.html / .capsule 装进一只盒子：统一地存、统一地跑、数据留在本地。",
+    "copyright": "© 2026 songwupei",
+    "publisher": "songwupei",
+    "homepage": "https://songwupei.codeberg.page/lian-harmony/",
+    "fileAssociations": [
+      {
+        "ext": [
+          "capsule"
+        ],
+        "name": "Capsule 应用",
+        "description": "Capsule 单文件应用",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "lian"
+        ],
+        "name": "奁应用包",
+        "description": "奁的应用分发包",
+        "role": "Editor"
+      }
+    ],
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ]
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": [],
+        "desktopTemplate": "../packaging/lian.desktop"
+      }
+    }
+  }
+}

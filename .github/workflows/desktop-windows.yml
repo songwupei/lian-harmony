@@ -1,0 +1,69 @@
+# 奁桌面版 · Windows NSIS 安装包
+#
+# 为什么在 GitHub 跑：Codeberg 没有 Windows runner。仓库镜像到 GitHub 后，
+# 这里只负责出包，发布仍然回 Codeberg。
+#
+# 前置：仓库 Settings → Secrets 里配 LIAN_DESIGN_CSS_B64（见 RELEASE.md）。
+name: desktop-windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["desktop-v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/lian/desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/lian/desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/lian/desktop/src-tauri
+
+      # design-system.css 是别人的资源，不进仓库；用 secret 带进来。
+      # CI 里没有它的话，应用样式会整片失效，而构建本身不会报错。
+      - name: Materialize design-system.css
+        shell: bash
+        working-directory: .
+        run: |
+          if [ -z "${{ secrets.LIAN_DESIGN_CSS_B64 }}" ]; then
+            echo "::error::缺少 LIAN_DESIGN_CSS_B64；生成办法见 apps/lian/desktop/docs/RELEASE.md"
+            exit 1
+          fi
+          mkdir -p apps/lian/entry/src/main/resources/rawfile/v1
+          printf '%s' "${{ secrets.LIAN_DESIGN_CSS_B64 }}" | base64 -d \
+            > apps/lian/entry/src/main/resources/rawfile/v1/design-system.css
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build NSIS installer
+        # beforeBuildCommand 会先跑 sync-resources（把垫片/设计系统/Bento 快照
+        # 同步进 resources/），再 vite build。
+        run: npx tauri build --bundles nsis
+
+      - name: Record artifact hash
+        shell: pwsh
+        working-directory: apps/lian/desktop
+        run: |
+          Get-ChildItem "src-tauri\target\release\bundle\nsis\*.exe" | ForEach-Object {
+            "{0}  {1:N0} bytes  {2}" -f $_.Name, $_.Length, (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lian-windows-nsis
+          path: apps/lian/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

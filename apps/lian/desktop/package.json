@@ -1,0 +1,33 @@
+{
+  "name": "lian-desktop",
+  "private": true,
+  "version": "1.2.0",
+  "type": "module",
+  "description": "奁（lián）桌面版：单文件 HTML 应用容器",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "resources": "node tools/sync-resources.mjs",
+    "tauri": "tauri",
+    "desktop": "tauri dev",
+    "bundle": "tauri build",
+    "check:version": "node tools/check-version.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-opener": "^2.7.3"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.2",
+    "@tauri-apps/cli": "2.13.0",
+    "@types/node": "26.6.11",
+    "esbuild": "^0.28.2",
+    "svelte": "5.59.2",
+    "svelte-check": "4.7.8",
+    "typescript": "5.9.3",
+    "vite": "8.4.0"
+  }
+}

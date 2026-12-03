@@ -1,0 +1,198 @@
+[
+  {
+    "label": "空应用",
+    "snapshot": {
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [],
+      "meta": [],
+      "assets": []
+    },
+    "canonical": "{\"v\":1,\"appId\":\"html.app-00000000\",\"name\":\"空\",\"format\":\"html\",\"code\":{\"version\":\"\",\"updatedAt\":\"\"},\"collections\":{},\"meta\":{},\"metaTs\":{},\"assets\":[]}"
+  },
+  {
+    "label": "单行 + 中文名 + meta",
+    "snapshot": {
+      "appId": "capsule.app-1a2b3c4d",
+      "name": "电梯小司机",
+      "format": "capsule",
+      "codeVersion": "1.0.0",
+      "codeUpdatedAt": "2026-10-15T01:00:00.000Z",
+      "rows": [
+        {
+          "collection": "items",
+          "id": "lx3k9a2_b2c1",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"lx3k9a2_b2c1\",\"title\":\"买牛奶\",\"done\":false}"
+        }
+      ],
+      "meta": [
+        {
+          "key": "schemaVersion",
+          "value": "2",
+          "ts": "2026-10-15T01:01:00.000Z"
+        }
+      ],
+      "assets": [
+        {
+          "id": "asset_lx3k9a2_b2c1.png",
+          "belongsTo": "items",
+          "mime": "image/png",
+          "bytes": 2048,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0
+        }
+      ]
+    },
+    "canonical": "{\"v\":1,\"appId\":\"capsule.app-1a2b3c4d\",\"name\":\"电梯小司机\",\"format\":\"capsule\",\"code\":{\"version\":\"1.0.0\",\"updatedAt\":\"2026-10-15T01:00:00.000Z\"},\"collections\":{\"items\":[{\"_id\":\"lx3k9a2_b2c1\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-02T00:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"lx3k9a2_b2c1\\\",\\\"title\\\":\\\"买牛奶\\\",\\\"done\\\":false}\"}]},\"meta\":{\"schemaVersion\":\"2\"},\"metaTs\":{\"schemaVersion\":\"2026-10-15T01:01:00.000Z\"},\"assets\":[{\"_id\":\"asset_lx3k9a2_b2c1.png\",\"belongsTo\":\"items\",\"mime\":\"image/png\",\"bytes\":2048,\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-02T00:00:00.000Z\",\"_deleted\":0}]}"
+  },
+  {
+    "label": "多集合多行 + 软删行",
+    "snapshot": {
+      "appId": "bento.app-9f8e7d6c",
+      "name": "Bento · 周报",
+      "format": "bento",
+      "codeVersion": "1.0.0",
+      "codeUpdatedAt": "",
+      "rows": [
+        {
+          "collection": "notes",
+          "id": "b",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"b\"}"
+        },
+        {
+          "collection": "notes",
+          "id": "a",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"a\"}"
+        },
+        {
+          "collection": "items",
+          "id": "z",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 1,
+          "doc": "{\"_id\":\"z\"}"
+        },
+        {
+          "collection": "items",
+          "id": "y",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"y\"}"
+        }
+      ],
+      "meta": [
+        {
+          "key": "b",
+          "value": "2",
+          "ts": "2026-01-03T00:00:00.000Z"
+        },
+        {
+          "key": "a",
+          "value": "1",
+          "ts": "2026-01-03T00:00:00.000Z"
+        }
+      ],
+      "assets": []
+    },
+    "canonical": "{\"v\":1,\"appId\":\"bento.app-9f8e7d6c\",\"name\":\"Bento · 周报\",\"format\":\"bento\",\"code\":{\"version\":\"1.0.0\",\"updatedAt\":\"\"},\"collections\":{\"items\":[{\"_id\":\"y\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-02T00:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"y\\\"}\"},{\"_id\":\"z\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-02T00:00:00.000Z\",\"_deleted\":1,\"doc\":\"{\\\"_id\\\":\\\"z\\\"}\"}],\"notes\":[{\"_id\":\"a\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-02T00:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"a\\\"}\"},{\"_id\":\"b\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-02T00:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"b\\\"}\"}]},\"meta\":{\"a\":\"1\",\"b\":\"2\"},\"metaTs\":{\"a\":\"2026-01-03T00:00:00.000Z\",\"b\":\"2026-01-03T00:00:00.000Z\"},\"assets\":[]}"
+  },
+  {
+    "label": "UTF-16 排序（emoji 与 U+FFFD）",
+    "snapshot": {
+      "appId": "html.app-emoji01",
+      "name": "排序测试 😀",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [
+        {
+          "collection": "�",
+          "id": "�",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"replacement\"}"
+        },
+        {
+          "collection": "😀",
+          "id": "😀",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"grin\"}"
+        }
+      ],
+      "meta": [],
+      "assets": []
+    },
+    "canonical": "{\"v\":1,\"appId\":\"html.app-emoji01\",\"name\":\"排序测试 😀\",\"format\":\"html\",\"code\":{\"version\":\"\",\"updatedAt\":\"\"},\"collections\":{\"😀\":[{\"_id\":\"😀\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-02T00:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"grin\\\"}\"}],\"�\":[{\"_id\":\"�\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-02T00:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"replacement\\\"}\"}]},\"meta\":{},\"metaTs\":{},\"assets\":[]}"
+  },
+  {
+    "label": "控制字符与转义",
+    "snapshot": {
+      "appId": "html.app-ctrl001",
+      "name": "转义 \" \\ / 测试",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [
+        {
+          "collection": "items",
+          "id": "esc",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"back\":\"\\\\\",\"quote\":\"\\\"\",\"nl\":\"\\n\",\"tab\":\"\\t\",\"ctrl\":\"\\u0008\\u000c\",\"slash\":\"/\",\"html\":\"</script>\"}"
+        }
+      ],
+      "meta": [
+        {
+          "key": "k\"\\",
+          "value": "v\n\t\b",
+          "ts": "2026-01-04T00:00:00.000Z"
+        }
+      ],
+      "assets": []
+    },
+    "canonical": "{\"v\":1,\"appId\":\"html.app-ctrl001\",\"name\":\"转义 \\\" \\\\ / 测试\",\"format\":\"html\",\"code\":{\"version\":\"\",\"updatedAt\":\"\"},\"collections\":{\"items\":[{\"_id\":\"esc\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-02T00:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"back\\\":\\\"\\\\\\\\\\\",\\\"quote\\\":\\\"\\\\\\\"\\\",\\\"nl\\\":\\\"\\\\n\\\",\\\"tab\\\":\\\"\\\\t\\\",\\\"ctrl\\\":\\\"\\\\u0008\\\\u000c\\\",\\\"slash\\\":\\\"/\\\",\\\"html\\\":\\\"</script>\\\"}\"}]},\"meta\":{\"k\\\"\\\\\":\"v\\n\\t\\u0008\"},\"metaTs\":{\"k\\\"\\\\\":\"2026-01-04T00:00:00.000Z\"},\"assets\":[]}"
+  },
+  {
+    "label": "meta 墓碑（有 ts 没 value）",
+    "snapshot": {
+      "appId": "html.app-tomb001",
+      "name": "墓碑",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [],
+      "meta": [
+        {
+          "key": "alive",
+          "value": "1",
+          "ts": "2026-01-05T00:00:00.000Z"
+        },
+        {
+          "key": "gone",
+          "value": "",
+          "ts": "2026-01-06T00:00:00.000Z"
+        }
+      ],
+      "assets": []
+    },
+    "canonical": "{\"v\":1,\"appId\":\"html.app-tomb001\",\"name\":\"墓碑\",\"format\":\"html\",\"code\":{\"version\":\"\",\"updatedAt\":\"\"},\"collections\":{},\"meta\":{\"alive\":\"1\",\"gone\":\"\"},\"metaTs\":{\"alive\":\"2026-01-05T00:00:00.000Z\",\"gone\":\"2026-01-06T00:00:00.000Z\"},\"assets\":[]}"
+  }
+]

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="capsule-api-version" content="1">
+<title>桥接自检</title>
+<style>
+  body { font: 14px/1.6 system-ui, sans-serif; margin: 0; padding: 18px; background: #f7f2ea; color: #2b1f18; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  pre { white-space: pre-wrap; word-break: break-all; background: #fff; border: 1px solid #e6dccc;
+        border-radius: 8px; padding: 12px; font-size: 12px; }
+  .ok { color: #1c7c3a; }
+  .bad { color: #b8442e; }
+</style>
+</head>
+<body>
+<h1>奁 · 桌面桥接自检</h1>
+<pre id="out">running…</pre>
+<script>
+(async function () {
+  var lines = [];
+  var pass = 0, fail = 0;
+  function check(name, cond, detail) {
+    if (cond) { pass++; lines.push('PASS  ' + name + (detail ? '  — ' + detail : '')); }
+    else { fail++; lines.push('FAIL  ' + name + (detail ? '  — ' + detail : '')); }
+  }
+  function render() {
+    var el = document.getElementById('out');
+    el.textContent = lines.join('\n') + '\n\n' + pass + ' passed, ' + fail + ' failed';
+    el.className = fail ? 'bad' : 'ok';
+  }
+  try {
+    check('window.capsule 存在', !!window.capsule);
+    var info = window.capsule && window.capsule.native.getInfo();
+    check('native.getInfo().appId', info && typeof info.appId === 'string' && info.appId.indexOf('html.app-') === 0,
+      JSON.stringify(info));
+
+    var items = window.capsule.collection('items');
+    await items.remove({});
+    var a = await items.insert({ title: '买牛奶', priority: 3 });
+    var b = await items.insert({ title: '写周报', priority: 5 });
+    var c = await items.insert({ title: '散步', priority: 1 });
+    check('insert 返回 _id', typeof a === 'string' && a.length > 0, a);
+
+    var all = await items.find({});
+    check('find 数量', all.length === 3, String(all.length));
+    check('记录带 _id', all[0]._id === a, all[0]._id);
+
+    var urgent = await items.find({ priority: { $gte: 3 } }, { sort: { priority: -1 } });
+    check('$gte + sort', urgent.length === 2 && urgent[0].title === '写周报', urgent.map(x => x.title).join(','));
+
+    await items.update({ _id: a }, { title: '买燕麦奶', done: true });
+    var one = await items.findOne({ _id: a });
+    check('update 合并', one && one.title === '买燕麦奶' && one.priority === 3, JSON.stringify(one));
+
+    await items.delete({ _id: c });
+    var afterDel = await items.count({});
+    check('软删除后 count', afterDel === 2, String(afterDel));
+
+    await window.capsule.meta.set('schemaVersion', '2');
+    var meta = await window.capsule.meta.get();
+    check('meta.set/get', meta.schemaVersion === '2', JSON.stringify(meta));
+
+    localStorage.setItem('ls_key', 'ls_value');
+    check('localStorage 读回', localStorage.getItem('ls_key') === 'ls_value', localStorage.getItem('ls_key'));
+
+    var oldList = await window.capsule.assets.list({ belongsTo: 'selftest' });
+    for (var oi = 0; oi < oldList.length; oi++) {
+      await window.capsule.assets.delete(oldList[oi].id);
+    }
+    var file = new File([new Uint8Array([1, 2, 3, 250])], 'x.bin', { type: 'application/octet-stream' });
+    var asset = await window.capsule.assets.add({ belongsTo: 'selftest', file: file });
+    check('assets.add 返回 url', asset && /\/asset\//.test(asset.url), JSON.stringify(asset));
+    var list = await window.capsule.assets.list({ belongsTo: 'selftest' });
+    check('assets.list', list.length === 1 && list[0].id === asset.id, JSON.stringify(list));
+    var bytes = await window.capsule.assets.readBytes(asset.id);
+    check('assets.readBytes', bytes && bytes.length === 4 && bytes[3] === 250, bytes && Array.from(bytes).join(','));
+
+    var fetched = await fetch(asset.url).then(function (r) { return r.arrayBuffer(); });
+    check('asset URL 可请求', new Uint8Array(fetched)[0] === 1, String(fetched.byteLength));
+
+    var diag = await window.capsule.diagnostics();
+    check('diagnostics', diag && diag.checks && diag.checks.length > 0, JSON.stringify(diag));
+  } catch (e) {
+    check('未抛异常', false, e && (e.stack || e.message));
+  }
+  render();
+  document.documentElement.setAttribute('data-selftest', fail ? 'fail' : 'pass');
+})();
+</script>
+</body>
+</html>

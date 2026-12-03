@@ -1,0 +1,92 @@
+/*
+ * 奁桌面版 · 容器自身的界面样式。
+ *
+ * 注意这里**不引 design-system.css** —— 那份是给「盒子里的应用」用的契约，
+ * 不是盒子的皮肤。两者混用的话，哪天上游改了 token，容器自己的界面会跟着
+ * 一起变，排查时很难分清是谁的问题。
+ */
+
+:root {
+  --bg: #0b0b0d;
+  --bg-raised: #141417;
+  --bg-hover: #1b1b1f;
+  --line: #26262b;
+  --text: #f2f2f5;
+  --text-dim: #9a9aa3;
+  --text-faint: #6b6b74;
+  --accent: #34d399;
+  --accent-ink: #04231a;
+  --danger: #f87171;
+  --radius: 10px;
+  --font: system-ui, -apple-system, 'Segoe UI', 'Noto Sans SC', sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #fbfbfa;
+    --bg-raised: #ffffff;
+    --bg-hover: #f1f1ef;
+    --line: #e4e4e0;
+    --text: #17171a;
+    --text-dim: #5f5f68;
+    --text-faint: #8b8b94;
+    --accent: #0f9f6e;
+    --accent-ink: #ffffff;
+
+    color-scheme: light;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+
+#app {
+  height: 100%;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+input {
+  font: inherit;
+  color: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 6px;
+  border: 3px solid var(--bg);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}

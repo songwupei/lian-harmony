@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=奁
+Name[zh_CN]=奁
+GenericName=单文件 HTML 应用容器
+GenericName[zh_CN]=单文件 HTML 应用容器
+Comment=把 .html / .bento.html / .capsule 装进一只盒子
+Comment[zh_CN]=把 .html / .bento.html / .capsule 装进一只盒子
+Exec=lian-desktop %F
+Icon=lian-desktop
+Terminal=false
+Categories=Utility;
+Keywords=html;capsule;bento;容器;应用;
+StartupWMClass=lian-desktop

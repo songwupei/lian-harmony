@@ -1,0 +1,295 @@
+[
+  {
+    "label": "并集：两边都有对方没有的行",
+    "local": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [
+        {
+          "collection": "items",
+          "id": "a",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"a\",\"t\":\"local\"}"
+        }
+      ],
+      "meta": [],
+      "assets": []
+    },
+    "remote": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [
+        {
+          "collection": "items",
+          "id": "b",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"b\",\"t\":\"remote\"}"
+        }
+      ],
+      "meta": [],
+      "assets": []
+    },
+    "conflicts": 0,
+    "merged": "{\"v\":1,\"appId\":\"html.app-00000000\",\"name\":\"空\",\"format\":\"html\",\"code\":{\"version\":\"\",\"updatedAt\":\"\"},\"collections\":{\"items\":[{\"_id\":\"a\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-02T00:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"a\\\",\\\"t\\\":\\\"local\\\"}\"},{\"_id\":\"b\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-02T00:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"b\\\",\\\"t\\\":\\\"remote\\\"}\"}]},\"meta\":{},\"metaTs\":{},\"assets\":[]}"
+  },
+  {
+    "label": "远端更新：远端赢",
+    "local": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [
+        {
+          "collection": "items",
+          "id": "a",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"a\",\"t\":\"old\"}"
+        }
+      ],
+      "meta": [],
+      "assets": []
+    },
+    "remote": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [
+        {
+          "collection": "items",
+          "id": "a",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-03T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"a\",\"t\":\"new\"}"
+        }
+      ],
+      "meta": [],
+      "assets": []
+    },
+    "conflicts": 1,
+    "merged": "{\"v\":1,\"appId\":\"html.app-00000000\",\"name\":\"空\",\"format\":\"html\",\"code\":{\"version\":\"\",\"updatedAt\":\"\"},\"collections\":{\"items\":[{\"_id\":\"a\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-03T00:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"a\\\",\\\"t\\\":\\\"new\\\"}\"}]},\"meta\":{},\"metaTs\":{},\"assets\":[]}"
+  },
+  {
+    "label": "本机更新：本机赢",
+    "local": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [
+        {
+          "collection": "items",
+          "id": "a",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-03T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"a\",\"t\":\"new\"}"
+        }
+      ],
+      "meta": [],
+      "assets": []
+    },
+    "remote": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [
+        {
+          "collection": "items",
+          "id": "a",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"a\",\"t\":\"old\"}"
+        }
+      ],
+      "meta": [],
+      "assets": []
+    },
+    "conflicts": 1,
+    "merged": "{\"v\":1,\"appId\":\"html.app-00000000\",\"name\":\"空\",\"format\":\"html\",\"code\":{\"version\":\"\",\"updatedAt\":\"\"},\"collections\":{\"items\":[{\"_id\":\"a\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-03T00:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"a\\\",\\\"t\\\":\\\"new\\\"}\"}]},\"meta\":{},\"metaTs\":{},\"assets\":[]}"
+  },
+  {
+    "label": "同一时间戳：用 doc 打破，规则对称",
+    "local": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [
+        {
+          "collection": "items",
+          "id": "a",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"a\",\"t\":\"b\"}"
+        }
+      ],
+      "meta": [],
+      "assets": []
+    },
+    "remote": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [
+        {
+          "collection": "items",
+          "id": "a",
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0,
+          "doc": "{\"_id\":\"a\",\"t\":\"a\"}"
+        }
+      ],
+      "meta": [],
+      "assets": []
+    },
+    "conflicts": 1,
+    "merged": "{\"v\":1,\"appId\":\"html.app-00000000\",\"name\":\"空\",\"format\":\"html\",\"code\":{\"version\":\"\",\"updatedAt\":\"\"},\"collections\":{\"items\":[{\"_id\":\"a\",\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-02T00:00:00.000Z\",\"_deleted\":0,\"doc\":\"{\\\"_id\\\":\\\"a\\\",\\\"t\\\":\\\"b\\\"}\"}]},\"meta\":{},\"metaTs\":{},\"assets\":[]}"
+  },
+  {
+    "label": "meta 墓碑：空值 + 新 ts 赢",
+    "local": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [],
+      "meta": [
+        {
+          "key": "k",
+          "value": "old",
+          "ts": "2026-01-02T00:00:00.000Z"
+        }
+      ],
+      "assets": []
+    },
+    "remote": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [],
+      "meta": [
+        {
+          "key": "k",
+          "value": "",
+          "ts": "2026-01-03T00:00:00.000Z"
+        }
+      ],
+      "assets": []
+    },
+    "conflicts": 1,
+    "merged": "{\"v\":1,\"appId\":\"html.app-00000000\",\"name\":\"空\",\"format\":\"html\",\"code\":{\"version\":\"\",\"updatedAt\":\"\"},\"collections\":{},\"meta\":{\"k\":\"\"},\"metaTs\":{\"k\":\"2026-01-03T00:00:00.000Z\"},\"assets\":[]}"
+  },
+  {
+    "label": "附件：远端墓碑更新",
+    "local": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [],
+      "meta": [],
+      "assets": [
+        {
+          "id": "a.png",
+          "belongsTo": "items",
+          "mime": "image/png",
+          "bytes": 2048,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-02T00:00:00.000Z",
+          "deleted": 0
+        }
+      ]
+    },
+    "remote": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "空",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [],
+      "meta": [],
+      "assets": [
+        {
+          "id": "a.png",
+          "belongsTo": "items",
+          "mime": "image/png",
+          "bytes": 2048,
+          "createdAt": "2026-01-01T00:00:00.000Z",
+          "updatedAt": "2026-01-03T00:00:00.000Z",
+          "deleted": 1
+        }
+      ]
+    },
+    "conflicts": 1,
+    "merged": "{\"v\":1,\"appId\":\"html.app-00000000\",\"name\":\"空\",\"format\":\"html\",\"code\":{\"version\":\"\",\"updatedAt\":\"\"},\"collections\":{},\"meta\":{},\"metaTs\":{},\"assets\":[{\"_id\":\"a.png\",\"belongsTo\":\"items\",\"mime\":\"image/png\",\"bytes\":2048,\"_created_at\":\"2026-01-01T00:00:00.000Z\",\"_updated_at\":\"2026-01-03T00:00:00.000Z\",\"_deleted\":1}]}"
+  },
+  {
+    "label": "本机名字为空：用远端的",
+    "local": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [],
+      "meta": [],
+      "assets": []
+    },
+    "remote": {
+      "v": 1,
+      "appId": "html.app-00000000",
+      "name": "远端名字",
+      "format": "html",
+      "codeVersion": "",
+      "codeUpdatedAt": "",
+      "rows": [],
+      "meta": [],
+      "assets": []
+    },
+    "conflicts": 0,
+    "merged": "{\"v\":1,\"appId\":\"html.app-00000000\",\"name\":\"远端名字\",\"format\":\"html\",\"code\":{\"version\":\"\",\"updatedAt\":\"\"},\"collections\":{},\"meta\":{},\"metaTs\":{},\"assets\":[]}"
+  }
+]

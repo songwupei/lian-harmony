@@ -1,0 +1,32 @@
+# Arch 本地包：把已经出好的便携包打成 pacman 包。
+#
+#   cd packaging/arch && makepkg -f
+#
+# 为什么是 -bin：Arch 上从源码构建要拉整个 Rust + WebKitGTK 工具链，
+# 对一个本地包不值得。等仓库有了公开 release 地址，把 source 换成 URL
+# 就能直接提 AUR。
+pkgname=lian-desktop-bin
+pkgver=1.2.0
+pkgrel=1
+pkgdesc="奁（lián）· 单文件 HTML 应用容器"
+arch=('x86_64')
+url="https://songwupei.codeberg.page/lian-harmony/"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3')
+provides=('lian-desktop')
+conflicts=('lian-desktop')
+options=('!strip')
+source=("lian-${pkgver}-linux-x86_64.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  local root="$srcdir/奁-${pkgver}"
+  install -Dm755 "$root/usr/bin/lian-desktop" "$pkgdir/usr/bin/lian-desktop"
+  install -Dm644 "$root/usr/share/applications/lian.desktop" \
+    "$pkgdir/usr/share/applications/lian.desktop"
+  install -Dm644 "$root/usr/share/icons/hicolor/128x128/apps/lian-desktop.png" \
+    "$pkgdir/usr/share/icons/hicolor/128x128/apps/lian-desktop.png"
+  install -Dm644 "$root/usr/share/icons/hicolor/256x256/apps/lian-desktop.png" \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/lian-desktop.png"
+  install -Dm644 "$root/README.txt" "$pkgdir/usr/share/doc/lian-desktop/README.txt"
+}

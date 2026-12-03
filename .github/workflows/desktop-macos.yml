@@ -1,0 +1,61 @@
+# 奁桌面版 · macOS universal dmg
+#
+# 未签名 / 未公证：首次打开要右键 →「打开」，或
+#   xattr -dr com.apple.quarantine /Applications/奁.app
+name: desktop-macos
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["desktop-v*"]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/lian/desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/lian/desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/lian/desktop/src-tauri
+
+      - name: Materialize design-system.css
+        shell: bash
+        working-directory: .
+        run: |
+          if [ -z "${{ secrets.LIAN_DESIGN_CSS_B64 }}" ]; then
+            echo "::error::缺少 LIAN_DESIGN_CSS_B64；生成办法见 apps/lian/desktop/docs/RELEASE.md"
+            exit 1
+          fi
+          mkdir -p apps/lian/entry/src/main/resources/rawfile/v1
+          printf '%s' "${{ secrets.LIAN_DESIGN_CSS_B64 }}" | base64 -d \
+            > apps/lian/entry/src/main/resources/rawfile/v1/design-system.css
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build universal dmg
+        run: npx tauri build --target universal-apple-darwin --bundles dmg
+
+      - name: Record artifact hash
+        working-directory: apps/lian/desktop
+        run: shasum -a 256 src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lian-macos-dmg
+          path: apps/lian/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error

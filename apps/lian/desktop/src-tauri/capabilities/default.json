@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "主窗口与每个应用窗口共用一套能力：应用窗口只比主窗口多一个桥接，桥接在 Rust 侧自己做 appId 归属校验。",
+  "windows": ["main", "app-*"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "dialog:default",
+    "opener:default"
+  ]
+}

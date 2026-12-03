@@ -1,0 +1,40 @@
+[package]
+name = "lian-desktop"
+version = "1.2.0"
+description = "奁 · 单文件 HTML 应用容器（桌面版）"
+authors = ["songwupei"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "lian_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.43", features = ["bundled"] }
+chrono = "0.4"
+base64 = "0.22"
+percent-encoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+
+[features]
+# 生产构建（或没有 dev server 时）用这个特性：前端资源会被编进二进制。
+# **不要删** —— 删了 `tauri build` 出来的包会去连 localhost:1420，白屏。
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
