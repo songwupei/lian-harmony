@@ -1684,3 +1684,73 @@ grep "A00000/com.songwupei.lian" /tmp/hilog.log
 
 屏幕 1260×2720。签名 alias 是 `habit-debug`。
 `signature/` 已被 gitignore 覆盖，提交前仍要确认一次没有 p12/p7b/cer 混进去。
+
+---
+
+## 四、桌面版 1.2.0（2026-12-03）
+
+**状态**：三平台出包并已**公开发布**。桌面宿主是第三个实现（Tauri 2 + Rust +
+Svelte），应用 HTML 一行没改。代码在 `apps/lian/desktop/`，提交 `d1e7bc7`
+（分支 `desktop-1.2.0`，**没有合回远端 `harmony`**）。
+
+- 发布：<https://codeberg.org/songwupei/lian-harmony/releases/tag/v1.2.0>
+  （7 个资产：deb / tar.gz / Arch 包 / AppImage / NSIS exe / universal dmg /
+  SHA256SUMS；release id `14179207`）
+- 本地 `harmony` 已经包含桌面版提交（比 `origin/harmony` 多 3 个提交），
+  远端 `harmony` 还是 `96674c1`。
+- GitHub 镜像 `songwupei/lian-harmony`：`harmony` + `desktop-1.2.0` 两个分支，
+  secret `LIAN_DESIGN_CSS_B64` 已配，tag `desktop-v1.2.0` 触发过三平台 CI（全成功）。
+- 文档：`apps/lian/desktop/README.md`、`docs/RELEASE.md`、`docs/CONTRACT.md`
+  （2551 行契约抽取，写 Rust 实现时逐条对照）。
+- 归档：`apps/lian/releases/1.2.0/desktop/`（`BUILD.json` 记了 6 个产物、
+  `gitDirty:false`、每个的 sha256；`SHA256SUMS` 是 ASCII 资产名）。
+
+### 下次要做的
+
+- [ ] **决定合并**：`desktop-1.2.0` 合不合回 `harmony`、推不推远端。本地
+      `harmony` 已经是 `d1e7bc7`，push 前确认一次（会改远端 `harmony` 头）。
+- [ ] **Windows / macOS 真机装一次**：CI 构建成功、产物格式正确，但这台机器
+      跑不了 exe/dmg。重点看 NSIS 安装与 WebView2、dmg 拖进 Applications、
+      窗口/菜单行为、文件关联双击 `.capsule`。
+- [ ] **真实网盘验证**：界面「⇅」里填坚果云应用密码，或给测试账号跑
+      `--dav-sync cfg.json`。目前只对本地 WebDAV 协议服务器 + 手机端
+      `SyncMerge.ts` 对拍过；坚果云的限流/XML 细节可能还有差异。
+- [ ] **AppImage 真机跑一次**：沙箱里 AppImage runtime 读不到自身 squashfs，
+      所以这个产物只验了文件格式（ELF），没跑过。
+- [ ] **代码版本回滚 UI**：数据版本的回滚已有（应用详情 →「历史版本」）；
+      代码版本 `.history/<appId>/<stamp>/` 会写，但还没有恢复入口。
+- [ ] **密码接系统钥匙串**：现在存 `<data>/.davpass`（0600），README 已登记偏差。
+- [ ] **CI 小修**：`desktop-linux.yml` 的 `.portable/` 是隐藏目录，
+      `actions/upload-artifact` 默认跳过隐藏文件，所以 CI 出的 tar.gz 没进
+      artifact（release 里那份是本地构建的）。加 `include-hidden-files: true`
+      或把输出目录改成 `portable-out/`。
+- [ ] **推 workflow 的权限**：GitHub OAuth token 缺 `workflow` scope，直接推
+      `.github/workflows/` 会被拒；用
+      `GIT_SSH_COMMAND='ssh -F /dev/null'` 走 SSH，或先
+      `gh auth refresh -s workflow`。tag `desktop-v*` 触发的路径不受影响。
+- [ ] **发版脚本的坑**：Gitea 允许同名资产重复上传，脚本现在会先比
+      `name + size`；同尺寸不同内容要用 `--force`。
+
+### 常用命令
+
+```bash
+cd apps/lian/desktop
+./tools/selftest.sh            # 桥接 15 项
+./tools/sync-e2e.sh            # 同步：两设备收敛 / 回滚 / 错密码 / 坏快照
+./tools/backup-e2e.sh          # STD-001 备份导出导入
+./tools/network-e2e.sh         # CSP 权限执行层（拦不拦得住 fetch）
+node tools/check-version.mjs   # 五处版本号是否一致
+
+npm run build && npx tauri build --bundles deb
+./tools/portable.sh && ./tools/archive.sh
+
+./tools/publish-codeberg.sh                                  # 演练
+./tools/publish-codeberg.sh --apply --release-id 14179207    # 追加资产
+```
+
+### 已知偏差（不是 bug，是没做）
+
+- 代码版本回滚没有 UI（数据版本有）。
+- 网盘密码没进系统钥匙串，落在 0600 文件。
+- Windows / macOS 产物未签名：SmartScreen 提示、macOS 需右键打开。
+- AppImage 82MB（把 WebKit 一起打进去了），日常用 deb / tar.gz 更省。
