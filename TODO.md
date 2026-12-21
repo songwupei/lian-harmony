@@ -2,11 +2,11 @@
 
 **更新时间**：2026-12-21
 **状态**：**1.1.7 已出正式市场包**（`releases/1.1.7/奁-1.1.7.app`，commit
-`134a675`，`gitDirty: false`）；Android 1.1.5 同步归档
-（`releases/1.1.5-android/`）。修复 `ShimInjector` 注入主题色时
-`lastIndexOf('</head>')` 被脚本字符串里的同名字面量带偏、导致应用空壳无记录
-的问题；模拟器实测通过，`hilog` 无脚本报错。剩 AGC 提审与 Android 外部发布
-（Codeberg / F-Droid）。见下面 1.1.7 一节。
+`134a675`，`gitDirty: false`）；Android 1.1.5 已归档并发布到 Codeberg release
+`v1.1.5` 与 F-Droid 仓库（commit `5a017f7`，线上 `latest.json` 已验证）。修复
+`ShimInjector` 注入主题色时 `lastIndexOf('</head>')` 被脚本字符串里的同名
+字面量带偏、导致应用空壳无记录的问题；模拟器实测通过，`hilog` 无脚本报错。
+商店文案与审核信息已更新到 1.1.7。剩 AGC 提审。见下面 1.1.7 一节。
 
 **1.1.6 —— 已出正式市场包**：`releases/1.1.6/奁-1.1.6.app`（commit
 `e5442aa`，`gitDirty: false`）。删除应用自建的首启隐私弹窗和「隐私政策更新」
@@ -70,8 +70,13 @@
 - [x] 安卓 `./build.sh release` → **BUILD SUCCESSFUL**，产物 1.1.5 / 1010005，
       签名证书与 F-Droid 一致，非 debuggable 包
 - [x] 归档：`releases/1.1.7/`（鸿蒙）与 `releases/1.1.5-android/`（安卓）
+- [x] Android 发布：Codeberg release
+      <https://codeberg.org/songwupei/lian-harmony/releases/tag/v1.1.5>
+      与 F-Droid 仓库推送 `5a017f7`，线上 `latest.json` / `index-v2.json`
+      均显示 1.1.5（1010005）
+- [x] 提审材料更新到 1.1.7：`store/listing.md`、
+      `应用审核信息.md`（`store-check` 无硬伤、无提醒）
 - [ ] AGC 上传 1.1.7 提审（versionCode 1010007 > 1010006）
-- [ ] Android 发布（Codeberg release + F-Droid，待确认后再推）
 
 ### 出包与归档
 
@@ -85,6 +90,13 @@
   - `奁-1.1.5-android.apk` 15,520,420 字节，sha256 `838bbb7523aa…`
   - `BUILD-android.json`、`SHA256SUMS`、`README.md`；commit `134a675`；
     签名证书 `ade679…`
+- Android 发布（2026-12-21 19:43）：
+  - Codeberg release `v1.1.5`，资产 `Lian-1.1.5-android.apk` + `SHA256SUMS`
+  - F-Droid 仓库：`com.songwupei.lian.android_1010005.apk` 入库，保留最近
+    2 版（1010004 / 1010005），`CurrentVersionCode: 1010005`，推送 `pages`
+    分支提交 `5a017f7`
+  - 线上清单 <https://songwupei.codeberg.page/fdroid/latest.json> 已显示
+    1.1.5（sha256 `838bbb7523aa…`）
 
 ---
 
