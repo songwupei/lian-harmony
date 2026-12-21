@@ -5,7 +5,7 @@
 - 应用名：奁
 - **applicationId**：`com.songwupei.lian.android`（可与鸿蒙版并存）
 - **产物名**：`奁-<版本>.android.apk`
-- **版本**：1.1.3 / versionCode 1010003
+- **版本**：1.1.5 / versionCode 1010005
 - 数据：应用沙箱内 SQLite + 文件，不读外部存储
 - 同步：与鸿蒙版共用同一套网盘目录（`lian-sync.json` / `data/` / `apps/` /
   `assets/` / `.history/`），两端可以互相同步
@@ -34,7 +34,7 @@
 cd ~/harmony/apps/lian/source/apps/lian/android
 ./build.sh            # debug
 ./build.sh release    # release（当前复用 debug 签名，内测口径）
-# 产物：dist/奁-1.1.3.android.apk
+# 产物：dist/奁-1.1.5.android.apk
 ```
 
 工具链复用咿呀毅芽那套（`~/harmony/apps/yiyayiya/.android-sdk`、`.gradle-dist`、
@@ -55,7 +55,7 @@ cd ~/harmony/apps/lian/source/apps/lian/android
 ### 模拟器
 
 ```bash
-adb install -r dist/奁-1.1.3.android.apk
+adb install -r dist/奁-1.1.5.android.apk
 adb shell am start -n com.songwupei.lian.android/.MainActivity
 ```
 

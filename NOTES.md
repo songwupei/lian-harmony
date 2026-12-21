@@ -719,6 +719,29 @@ shadcn 的命名自己写的，10678 字节、50 条规则。
 默认值盖回去。只接受 `#rgb`/`#rrggbb`/`#rrggbbaa`，因为这段字符串是从
 应用文件里读来再拼进 `<style>` 的，宽松匹配等于给应用一个注入点。
 
+### 三、1.1.7：主题色注入位置不能用 `lastIndexOf('</head>')`
+
+**症状**：一个 `.capsule` 导入奁后提示「带 82 条记录」，打开却是空壳：
+周次列表、任务、概览全是空的（像数据没导入）。`hilog` 里其实有一行
+`Uncaught SyntaxError: Invalid or unexpected token`，整段应用脚本没有执行。
+
+**根因**：`insertBeforeHeadEnd` 用 `html.toLowerCase().lastIndexOf('</head>')`
+找主题色 `<style>` 的插入点。只要应用脚本的字符串里写着字面量 `</head>`
+（例如周报应用导出 HTML 定稿的模板 `buildWeeklyHTML`），`lastIndexOf`
+命中的就是脚本里的那一个 —— 注入的 `<style>…</style>\n` 被插进 JS 单引号
+字符串中间，把字符串撕成多行，直接在解析阶段炸掉。
+
+**修法**：两端（`ShimInjector.ets` / Android `ShimInjector.kt`）都改成按
+HTML 词法扫描的 `findHeadEnd`：跳过注释、`<!…>`/`<?…>`、带引号属性里的
+`>`，以及 `script` / `style` / `title` / `textarea` / `xmp` / `iframe` /
+`noembed` / `noframes` 这些 raw text / RCDATA 元素的内容，只认文档结构里
+第一个真正的闭合 `head` 标签。应用侧不用改任何写法。
+
+**教训**：宿主对应用 HTML 做字符串级改写，不能拿全局 `lastIndexOf` 找标签；
+应用脚本里存 HTML 模板是常见写法（尤其“导出定稿页面”类应用），
+回归测试要拿这种真实形态做输入。桌面端 `inject.rs` 目前只做
+`insert_after_head`（没有主题色注入），不受影响。
+
 ### 关于那份 CSS 的来源
 
 它是从桌面版 Capsule 的二进制里提取的，**不是自己写的**。作为本地运行的

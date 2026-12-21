@@ -58,8 +58,12 @@
     // 门槛（services/Privacy.ets + pages/Index 的 privacyGate）和 1.1.0 起的
     // 「隐私政策更新」屏全部删除，应用不再自行弹隐私确认；「设置 → 隐私」
     // 的摘要与完整版链接保留，只供用户主动查阅。
-    "versionCode": 1010006,
-    "versionName": "1.1.6",
+    // **2026-12-21 → 1.1.7**：修 ShimInjector.insertBeforeHeadEnd 用
+    // `lastIndexOf('</head>')` 定位注入点、被脚本字符串里的同名文本误伤的问题
+    // （注入的主题色 <style> 落进 <script> 会把整段脚本撕成语法错误）；
+    // 改为按 HTML 词法扫描，跳过注释与 script/style 等 raw text 内容。
+    "versionCode": 1010007,
+    "versionName": "1.1.7",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

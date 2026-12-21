@@ -23,6 +23,55 @@ AGC 提审。见下面 1.1.6 一节。
 
 ---
 
+## 〇、1.1.7：修复主题色注入误伤脚本（2026-12-21）
+
+### 为什么这一版
+
+在鸿蒙模拟器上测周报应用（`周报进度汇总.capsule`，82 条记录）时发现：
+奁导入成功、首页显示「带 82 条记录」，打开后却看不到任何记录（空壳）。
+`hilog` 显示 `Uncaught SyntaxError: Invalid or unexpected token`。
+
+真因是宿主 `ShimInjector.insertBeforeHeadEnd` 用
+`html.toLowerCase().lastIndexOf('</head>')` 找主题色 `<style>` 的插入点：
+应用导出模板的脚本字符串里含有字面量 `</head>`，插入的 `<style>` 落进了
+`<script>` 的字符串中间，整段脚本语法错误、没有执行。详见 `NOTES.md`
+四之五第三节。
+
+### 落了什么
+
+| 位置 | 改动 |
+|---|---|
+| `entry/src/main/ets/web/ShimInjector.ets` | `findHeadEnd` 按 HTML 词法扫描（跳过注释、raw text/RCDATA 元素、引号属性），不再用 `lastIndexOf` |
+| `android/app/src/main/java/com/songwupei/lian/android/web/ShimInjector.kt` | 同一套扫描逻辑，与鸿蒙端对齐 |
+| `AppScope/app.json5` | 1.1.7 / 1010007 |
+| `android/app/build.gradle.kts` | 1.1.5 / 1010005（安卓同步补丁版） |
+| `desktop/README.md`、`android/README.md` | 同步平台版本号 |
+| `NOTES.md` | 记录根因、修法与回归口径 |
+
+桌面端不动（`inject.rs` 没有主题色注入逻辑，仍是 1.2.0）。
+
+### 验证
+
+- [x] 扫描算法 16 项边界用例全过：脚本字符串含 `</head>`、注释、`<header>`、
+      `style`/`title` 内的假标签、大小写、属性值含 `>`、无 `head` 等
+- [x] 鸿蒙 `tools/build-and-sign.sh --unsigned` → **BUILD SUCCESSFUL**（1.1.7 / 1010007）
+- [x] 鸿蒙 `tools/build-and-sign.sh --release --require-beian` →
+      **BUILD SUCCESSFUL**，HAP 与 `.app` 验签 `verify-app success`
+- [x] 模拟器 `lian_test`（HarmonyOS 7.0.0 / API 26）：覆盖安装 1.1.7 release 包
+      成功（versionCode 1010007）；导入「脚本字符串里含字面量 `</head>`」的
+      回归测试应用，打开后界面、主题色（#2B6FFF）、5 期周报与任务正常渲染，
+      `hilog` 无脚本报错；导入时自动种子 82 条记录也正常
+- [x] 安卓 `./build.sh release` → **BUILD SUCCESSFUL**，产物 1.1.5 / 1010005，
+      签名证书与 F-Droid 一致，非 debuggable 包
+- [ ] AGC 上传 1.1.7 提审（versionCode 1010007 > 1010006）
+- [ ] Android 发布（Codeberg release + F-Droid，待确认后再推）
+
+### 出包与归档
+
+（待本次提交后执行归档并回填）
+
+---
+
 ## 〇、1.1.6：删除自建隐私弹窗（2026-11-26 审核修复）
 
 ### 为什么这一版

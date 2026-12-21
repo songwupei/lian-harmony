@@ -138,6 +138,126 @@ export function readApiVersion(html: string): number {
   return isNaN(v) ? SUPPORTED_API_VERSION : v;
 }
 
+/** 只把 ASCII 大写转小写，保持字符串长度与下标不变。 */
+function asciiLower(s: string): string {
+  let out: string = '';
+  for (let i = 0; i < s.length; i++) {
+    const code: number = s.charCodeAt(i);
+    out += (code >= 65 && code <= 90) ? String.fromCharCode(code + 32) : s.charAt(i);
+  }
+  return out;
+}
+
+function isTagNameChar(c: string): boolean {
+  return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c === '-' || c === ':' || c === '_';
+}
+
+function readTagNameEnd(lower: string, from: number): number {
+  let i: number = from;
+  while (i < lower.length && isTagNameChar(lower.charAt(i))) {
+    i++;
+  }
+  return i;
+}
+
+/** 找开始标签的 `>`，跳过引号里的属性值（属性值里可以合法出现 `>`）。 */
+function findTagEnd(html: string, from: number): number {
+  let quote: string = '';
+  for (let i = from; i < html.length; i++) {
+    const c: string = html.charAt(i);
+    if (quote.length > 0) {
+      if (c === quote) quote = '';
+    } else if (c === '"' || c === '\'') {
+      quote = c;
+    } else if (c === '>') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/** 内容是 raw text / RCDATA 的元素：里面的 `<` 不是标签，不能当结构解析。 */
+function isRawTextTag(name: string): boolean {
+  return name === 'script' || name === 'style' || name === 'title' ||
+    name === 'textarea' || name === 'xmp' || name === 'iframe' ||
+    name === 'noembed' || name === 'noframes';
+}
+
+function isHtmlSpace(c: string): boolean {
+  return c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
+}
+
+function findRawTextEnd(lower: string, name: string, from: number): number {
+  const needle: string = '</' + name;
+  let pos: number = from;
+  while (pos < lower.length) {
+    const at: number = lower.indexOf(needle, pos);
+    if (at < 0) return -1;
+    const after: number = at + needle.length;
+    if (after >= lower.length) return at;
+    const c: string = lower.charAt(after);
+    if (c === '>' || c === '/' || isHtmlSpace(c)) return at;
+    pos = after;
+  }
+  return -1;
+}
+
+/**
+ * 找文档里真正的闭合 head 标签位置。
+ *
+ * 不能直接 lastIndexOf('</head>')：应用脚本字符串里完全可能写着这个字面量
+ * （例如应用自己拼导出 HTML 的模板），那样注入的 <style> 会落进 <script>，
+ * 把整段脚本撕成语法错误，页面只剩空壳。这里按 HTML 词法跳过注释和 raw
+ * text 元素，只认文档结构里的第一个闭合 head 标签。
+ */
+function findHeadEnd(html: string): number {
+  const lower: string = asciiLower(html);
+  let i: number = 0;
+  while (i < lower.length) {
+    const lt: number = lower.indexOf('<', i);
+    if (lt < 0) return -1;
+    if (lower.startsWith('<!--', lt)) {
+      const endComment: number = lower.indexOf('-->', lt + 4);
+      if (endComment < 0) return -1;
+      i = endComment + 3;
+      continue;
+    }
+    if (lt + 1 >= lower.length) return -1;
+    const next: string = lower.charAt(lt + 1);
+    if (next === '!' || next === '?') {
+      const gt: number = lower.indexOf('>', lt + 2);
+      if (gt < 0) return -1;
+      i = gt + 1;
+      continue;
+    }
+    if (next === '/') {
+      const nameEnd: number = readTagNameEnd(lower, lt + 2);
+      const name: string = lower.substring(lt + 2, nameEnd);
+      if (name === 'head') return lt;
+      const gt: number = findTagEnd(html, nameEnd);
+      if (gt < 0) return -1;
+      i = gt + 1;
+      continue;
+    }
+    if (!(next >= 'a' && next <= 'z')) {
+      i = lt + 1;
+      continue;
+    }
+    const nameEnd: number = readTagNameEnd(lower, lt + 1);
+    const name: string = lower.substring(lt + 1, nameEnd);
+    const gt: number = findTagEnd(html, nameEnd);
+    if (gt < 0) return -1;
+    if (isRawTextTag(name)) {
+      const closeAt: number = findRawTextEnd(lower, name, gt + 1);
+      if (closeAt < 0) return -1;
+      i = closeAt;
+      continue;
+    }
+    i = gt + 1;
+  }
+  return -1;
+}
+
 /**
  * 插到 `</head>` 之前。
  *
@@ -147,7 +267,7 @@ export function readApiVersion(html: string): number {
  * `--primary-seed` 会被设计系统里的默认值盖回去，白写。
  */
 function insertBeforeHeadEnd(html: string, tag: string): string {
-  const at: number = html.toLowerCase().lastIndexOf('</head>');
+  const at: number = findHeadEnd(html);
   if (at < 0) {
     // 没有 head：接在最后。CSS 后出现仍然赢，行为反而更稳。
     return html + '\n' + tag;

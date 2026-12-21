@@ -9,8 +9,8 @@
 
 | 端 | 宿主 | 界面 | 状态 |
 |---|---|---|---|
-| 鸿蒙 | ArkWeb + ArkTS | ArkUI | 1.1.6 |
-| Android | WebView + Kotlin | Jetpack Compose | 1.1.4 |
+| 鸿蒙 | ArkWeb + ArkTS | ArkUI | 1.1.7 |
+| Android | WebView + Kotlin | Jetpack Compose | 1.1.5 |
 | **桌面** | **WebView + Rust（Tauri 2）** | **Svelte** | **1.2.0** |
 
 三端**共用同一份** `capsule-shim.js`：应用 HTML 一行不改，桥接契约、
