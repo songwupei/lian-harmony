@@ -1,11 +1,17 @@
 # TODO
 
-**更新时间**：2026-11-27
-**状态**：**1.1.6 已出正式市场包**（`releases/1.1.6/奁-1.1.6.app`，commit
+**更新时间**：2026-12-21
+**状态**：**1.1.7 已出正式市场包**（`releases/1.1.7/奁-1.1.7.app`，commit
+`134a675`，`gitDirty: false`）；Android 1.1.5 同步归档
+（`releases/1.1.5-android/`）。修复 `ShimInjector` 注入主题色时
+`lastIndexOf('</head>')` 被脚本字符串里的同名字面量带偏、导致应用空壳无记录
+的问题；模拟器实测通过，`hilog` 无脚本报错。剩 AGC 提审与 Android 外部发布
+（Codeberg / F-Droid）。见下面 1.1.7 一节。
+
+**1.1.6 —— 已出正式市场包**：`releases/1.1.6/奁-1.1.6.app`（commit
 `e5442aa`，`gitDirty: false`）。删除应用自建的首启隐私弹窗和「隐私政策更新」
 屏，首启隐私声明与同意只由应用市场的标准化隐私声明托管服务展示；模拟器上
-全新安装和 1.1.5 覆盖安装都直接进首页，`store-check` 无硬伤。剩发布隐私页、
-AGC 提审。见下面 1.1.6 一节。
+全新安装和 1.1.5 覆盖安装都直接进首页，`store-check` 无硬伤。
 
 **1.1.5 —— 已出正式市场包**：APP 备案号 `京ICP备2026072169号-3A`
 已回填（「设置 → 关于」「设置 → 隐私」自动带出），`--require-beian` 闸门
@@ -63,12 +69,22 @@ AGC 提审。见下面 1.1.6 一节。
       `hilog` 无脚本报错；导入时自动种子 82 条记录也正常
 - [x] 安卓 `./build.sh release` → **BUILD SUCCESSFUL**，产物 1.1.5 / 1010005，
       签名证书与 F-Droid 一致，非 debuggable 包
+- [x] 归档：`releases/1.1.7/`（鸿蒙）与 `releases/1.1.5-android/`（安卓）
 - [ ] AGC 上传 1.1.7 提审（versionCode 1010007 > 1010006）
 - [ ] Android 发布（Codeberg release + F-Droid，待确认后再推）
 
 ### 出包与归档
 
-（待本次提交后执行归档并回填）
+- 鸿蒙 `apps/app-publish/bin/release.sh lian market --note …`（2026-12-21 17:58）
+  → `releases/1.1.7/`：
+  - `奁-1.1.7.hap` 1,406,614 字节，sha256 `9c4d1f3b1e9d…`
+  - `奁-1.1.7.app` 899,752 字节，sha256 `dca8c58840c4…`
+  - `BUILD.json`：commit `134a675`、`gitDirty: false`、buildMode `release`；
+    HAP 与 `.app` 均 `verify-app success`，含 INTERNET、无 `rawfile/samples/`
+- 安卓 `releases/1.1.5-android/`：
+  - `奁-1.1.5-android.apk` 15,520,420 字节，sha256 `838bbb7523aa…`
+  - `BUILD-android.json`、`SHA256SUMS`、`README.md`；commit `134a675`；
+    签名证书 `ade679…`
 
 ---
 
