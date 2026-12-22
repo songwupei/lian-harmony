@@ -117,6 +117,12 @@ function packOne(htmlPath, id, name, description, outPath, assets = [], seed = n
   const db = new DatabaseSync(outPath);
   try {
     db.exec('PRAGMA journal_mode = DELETE');
+    /*
+     * Capsule 桌面端（Windows）按 SQLite 的 application_id 识别 .capsule：
+     * 0x43415053 = "CAPS" = 1128353875。官方导出的胶囊都带这个标记；少了
+     * 这一行，文件在奁里能导入，但 Windows 版 Capsule 打开会报错。
+     */
+    db.exec('PRAGMA application_id = 1128353875');
 
     for (const sql of DDL) db.exec(sql);
 
