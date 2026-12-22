@@ -79,7 +79,8 @@ data = {
     "signed": False,
     "artifacts": arts,
     "notes": [
-        "桌面版 1.2.0：应用库 / 三种格式导入 / 权限 / .capsule 导出",
+        f"桌面版 {version}：应用库 / 三种格式导入 / 权限 / .capsule 导出",
+        "修复 Windows 打开应用窗口白屏且关不掉（同步命令里创建 WebView2 死锁，改为异步建窗）",
         "WebDAV 同步：canonical 逐字节、合并、附件、历史回滚",
         "STD-001 备份导入导出",
         "Linux：deb / AppImage / 便携 tar.gz / Arch 包；Windows：NSIS；macOS：universal dmg",

@@ -214,7 +214,7 @@ fn build_app_window(
 }
 
 #[tauri::command]
-fn open_app(
+async fn open_app(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
     app_id: String,
@@ -222,6 +222,30 @@ fn open_app(
     let manifest = apps::read(&state.paths, &app_id).ok_or_else(|| "应用不存在".to_string())?;
     build_app_window(&app, &manifest)?;
     Ok(())
+}
+
+/// 在后台线程打开应用（`--open` 等非 UI 入口）。
+///
+/// **不能在同步命令、setup 或事件循环线程里直接调
+/// `WebviewWindowBuilder::build()`**：Windows 的 WebView2 会死锁
+/// （tauri-apps/wry#583），表现为主窗口正常、应用窗口白屏且整个进程关不掉。
+/// 所有创建应用窗口的入口都必须离开主线程。
+fn open_app_in_background(app: AppHandle, app_id: String) {
+    tauri::async_runtime::spawn(async move {
+        // 和 start_selftest 一样：窗口系统刚起来时太早建窗会在部分合成器上白屏
+        let _ = tauri::async_runtime::spawn_blocking(|| {
+            std::thread::sleep(Duration::from_millis(200));
+        })
+        .await;
+        let state = app.state::<AppState>();
+        let Some(manifest) = apps::read(&state.paths, &app_id) else {
+            eprintln!("[lian] 找不到应用: {app_id}");
+            return;
+        };
+        if let Err(e) = build_app_window(&app, &manifest) {
+            eprintln!("[lian] 打开失败: {e}");
+        }
+    });
 }
 
 #[tauri::command]
@@ -998,11 +1022,7 @@ pub fn run() {
             }
             if let Some(app_id) = open_app_id.clone() {
                 // 调试/脚本用：直接把某个应用开起来，不经过首页点击
-                if let Some(manifest) = apps::read(&app.state::<AppState>().paths, &app_id) {
-                    let _ = build_app_window(&app.handle().clone(), &manifest);
-                } else {
-                    eprintln!("[lian] 找不到应用: {app_id}");
-                }
+                open_app_in_background(app.handle().clone(), app_id);
             }
             if let Some(file) = selftest.clone() {
                 start_selftest(app.handle().clone(), PathBuf::from(file));

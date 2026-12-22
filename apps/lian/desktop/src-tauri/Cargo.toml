@@ -1,6 +1,6 @@
 [package]
 name = "lian-desktop"
-version = "1.2.0"
+version = "1.2.1"
 description = "奁 · 单文件 HTML 应用容器（桌面版）"
 authors = ["songwupei"]
 edition = "2021"
