@@ -1,0 +1,12 @@
+[Unit]
+Description=奁 WebDAV 整盒备份（STD-001）
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /home/songwp/harmony/apps/lian/source/apps/lian/desktop/tools/cloud-backup.py daily
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+Environment=WAYLAND_DISPLAY=wayland-1
+Environment=DISPLAY=:0
+Nice=10

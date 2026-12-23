@@ -1,0 +1,10 @@
+[Unit]
+Description=奁 WebDAV 整盒备份定时器
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
