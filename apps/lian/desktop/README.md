@@ -9,9 +9,9 @@
 
 | 端 | 宿主 | 界面 | 状态 |
 |---|---|---|---|
-| 鸿蒙 | ArkWeb + ArkTS | ArkUI | 1.1.7 |
-| Android | WebView + Kotlin | Jetpack Compose | 1.1.5 |
-| **桌面** | **WebView + Rust（Tauri 2）** | **Svelte** | **1.2.1** |
+| 鸿蒙 | ArkWeb + ArkTS | ArkUI | 1.2.0 |
+| Android | WebView + Kotlin | Jetpack Compose | 1.2.0 |
+| **桌面** | **WebView + Rust（Tauri 2）** | **Svelte** | **1.2.2** |
 
 三端**共用同一份** `capsule-shim.js`：应用 HTML 一行不改，桥接契约、
 `appId` 生成规则、SQLite 表结构、网盘快照格式全部一致。

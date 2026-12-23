@@ -6,7 +6,7 @@
 # 对一个本地包不值得。等仓库有了公开 release 地址，把 source 换成 URL
 # 就能直接提 AUR。
 pkgname=lian-desktop-bin
-pkgver=1.2.1
+pkgver=1.2.2
 pkgrel=1
 pkgdesc="奁（lián）· 单文件 HTML 应用容器"
 arch=('x86_64')

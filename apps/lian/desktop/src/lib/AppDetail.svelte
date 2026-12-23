@@ -3,10 +3,12 @@
     KNOWN_PERMISSIONS,
     syncHistory,
     syncRestore,
+    updateApp,
     type AppEntry,
     type AppFormat,
     type HistoryEntry,
-    type RestoreOutcome
+    type RestoreOutcome,
+    type UpdateOutcome
   } from './api';
 
   let {
@@ -47,6 +49,9 @@
   let restoring = $state<string | null>(null);
   let confirmingRestore = $state<string | null>(null);
   let restoreNote = $state('');
+  let updating = $state(false);
+  let updateNote = $state('');
+  let updateErr = $state('');
 
   // 抽屉换应用时把临时状态清掉，否则上一个应用的确认状态会串过来
   $effect(() => {
@@ -57,6 +62,9 @@
     historyError = '';
     restoreNote = '';
     confirmingRestore = null;
+    updating = false;
+    updateNote = '';
+    updateErr = '';
   });
 
   function granted(id: string): boolean {
@@ -108,6 +116,21 @@
       historyError = String(e);
     } finally {
       restoring = null;
+    }
+  }
+
+  async function checkUpdate() {
+    updating = true;
+    updateNote = '';
+    updateErr = '';
+    try {
+      const r: UpdateOutcome = await updateApp(app.appId);
+      updateNote = r.message;
+      if (r.changed) onchanged();
+    } catch (e) {
+      updateErr = String(e);
+    } finally {
+      updating = false;
     }
   }
 
@@ -190,6 +213,24 @@
     {/each}
     <p class="note">改完下次打开应用生效 —— 运行中换策略会让页面手里的连接全部失效。</p>
   </section>
+
+  {#if app.updateUrl}
+    <section class="history">
+      <h3>
+        应用更新
+        <button class="mini" onclick={checkUpdate} disabled={updating}>
+          {updating ? '检查中…' : '检查更新'}
+        </button>
+      </h3>
+      {#if updateErr}
+        <p class="note bad">{updateErr}</p>
+      {:else if updateNote}
+        <p class="note good">{updateNote}</p>
+      {:else}
+        <p class="note">更新只替换界面代码，保留应用数据（{app.updateUrl.startsWith('dav://') ? '鉴权网盘源' : '公开源'}）。</p>
+      {/if}
+    </section>
+  {/if}
 
   <section class="history">
     <h3>

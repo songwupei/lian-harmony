@@ -143,6 +143,17 @@ export interface CapsuleOutcome {
 export const exportCapsule = (appId: string): Promise<CapsuleOutcome> =>
   invoke('export_capsule', { appId });
 
+/* ---------------- 胶囊自升级（STD-002） ---------------- */
+
+export interface UpdateOutcome {
+  ok: boolean;
+  changed: boolean;
+  message: string;
+}
+
+export const updateApp = (appId: string): Promise<UpdateOutcome> =>
+  invoke('update_app', { appId });
+
 /* ---------------- 历史版本 ---------------- */
 
 export interface HistoryEntry {

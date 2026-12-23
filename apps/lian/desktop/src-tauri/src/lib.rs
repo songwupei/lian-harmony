@@ -583,6 +583,205 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| format!("打不开链接: {e}"))
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateOutcome {
+    ok: bool,
+    changed: bool,
+    message: String,
+}
+
+fn is_safe_update_relative_path(path: &str) -> bool {
+    !path.is_empty()
+        && path
+            .split('/')
+            .all(|p| !p.is_empty() && p != "." && p != "..")
+}
+
+fn is_safe_update_file(name: &str) -> bool {
+    !name.is_empty()
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains("..")
+        && !name.contains("://")
+        && !name.contains('?')
+}
+
+/// 胶囊应用自升级（STD-002）。
+///
+/// `updateUrl` 支持两种：
+/// - `https://.../apps/<slug>`：公开更新源，匿名 GET；
+/// - `dav://updates/<slug>`：鉴权 WebDAV 更新源，相对于桌面版已配置的
+///   网盘同步根目录，用同一份 WebDAV 凭据读取。
+///
+/// 顺序和手机端一致：先下载清单、比版本、下载到临时文件、校验 sha256，
+/// 最后才交给导入器换代码（只换代码、保留数据）。
+#[tauri::command]
+async fn update_app(app: AppHandle, app_id: String) -> Result<UpdateOutcome, String> {
+    run_update_app(&app, &app_id).await
+}
+
+async fn run_update_app(app: &AppHandle, app_id: &str) -> Result<UpdateOutcome, String> {
+    use sha2::{Digest, Sha256};
+
+    let state = app.state::<AppState>();
+    let Some(manifest) = apps::read(&state.paths, app_id) else {
+        return Err("找不到这个应用".into());
+    };
+    let update_url = manifest.update_url.trim().trim_end_matches('/').to_string();
+    if update_url.is_empty() {
+        return Err("这个应用没有声明更新地址".into());
+    }
+
+    let use_dav = update_url.starts_with("dav://");
+    let mut dav_segments: Vec<String> = Vec::new();
+    let dav_client = if use_dav {
+        let rel = update_url.trim_start_matches("dav://").trim_start_matches('/');
+        if !is_safe_update_relative_path(rel) {
+            return Err("更新地址里的网盘路径不合法，已放弃".into());
+        }
+        let Some((cfg, pass)) = sync::config::load(&state.paths) else {
+            return Err("这个应用的更新源在网盘里，请先在「设置 → 网盘同步」配置网盘".into());
+        };
+        if cfg.url.is_empty() || cfg.user.is_empty() || pass.is_empty() {
+            return Err("这个应用的更新源在网盘里，请先在「设置 → 网盘同步」配置网盘".into());
+        }
+        // 桌面端 DavClient 不内置根目录，所有路径都要显式带 `cfg.dir`（默认「奁」）
+        dav_segments.push(cfg.dir.clone());
+        dav_segments.extend(rel.split('/').map(|s| s.to_string()));
+        Some(sync::webdav::DavClient::new(&cfg.url, &cfg.user, &pass)?)
+    } else if update_url.starts_with("https://") {
+        None
+    } else {
+        return Err("更新地址只支持 https:// 或 dav://".into());
+    };
+
+    let manifest_text = if let Some(client) = &dav_client {
+        let mut segs: Vec<&str> = dav_segments.iter().map(|s| s.as_str()).collect();
+        segs.push("manifest.json");
+        client
+            .get_text(&segs)
+            .await?
+            .ok_or_else(|| "读取更新清单失败：网盘上没有这份清单".to_string())?
+    } else {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(60))
+            .connect_timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .user_agent("lian-desktop-updater/1.0")
+            .build()
+            .map_err(|e| format!("HTTP 客户端初始化失败: {e}"))?;
+        let resp = client
+            .get(format!("{update_url}/manifest.json"))
+            .send()
+            .await
+            .map_err(|e| format!("读取更新清单失败：{e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("读取更新清单失败：HTTP {}", resp.status()));
+        }
+        resp.text()
+            .await
+            .map_err(|e| format!("读取更新清单失败：{e}"))?
+    };
+
+    let remote: serde_json::Value = serde_json::from_str(&manifest_text)
+        .map_err(|_| "更新清单不是合法 JSON，已放弃".to_string())?;
+    let version = remote
+        .get("version")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let file = remote
+        .get("file")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let sha = remote
+        .get("sha256")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if version.is_empty() || file.is_empty() {
+        return Err("更新清单缺 version 或 file，已放弃".into());
+    }
+    if !is_safe_update_file(&file) {
+        return Err("更新清单的 file 不合法，已放弃".into());
+    }
+    if version == manifest.version {
+        return Ok(UpdateOutcome {
+            ok: true,
+            changed: false,
+            message: format!("已经是最新的（v{version}）"),
+        });
+    }
+
+    let bytes = if let Some(client) = &dav_client {
+        let mut segs: Vec<&str> = dav_segments.iter().map(|s| s.as_str()).collect();
+        segs.push(&file);
+        client
+            .get(&segs)
+            .await?
+            .ok_or_else(|| "下载失败：网盘上没有这个文件".to_string())?
+    } else {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(120))
+            .connect_timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .user_agent("lian-desktop-updater/1.0")
+            .build()
+            .map_err(|e| format!("HTTP 客户端初始化失败: {e}"))?;
+        let resp = client
+            .get(format!("{update_url}/{file}"))
+            .send()
+            .await
+            .map_err(|e| format!("下载失败：{e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("下载失败：HTTP {}", resp.status()));
+        }
+        resp.bytes()
+            .await
+            .map_err(|e| format!("下载失败：{e}"))?
+            .to_vec()
+    };
+    if bytes.is_empty() {
+        return Err("下载到的是空文件，已放弃".into());
+    }
+    if !sha.is_empty() {
+        let actual: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if actual != sha {
+            return Err("校验和不匹配，已放弃（没动你的应用）".into());
+        }
+    }
+
+    let stage_dir = state.paths.root().join("update-stage");
+    std::fs::create_dir_all(&stage_dir).map_err(|e| format!("写临时目录失败：{e}"))?;
+    let safe_id: String = app_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' })
+        .collect();
+    let staged = stage_dir.join(format!("{safe_id}.capsule"));
+    std::fs::write(&staged, &bytes).map_err(|e| format!("写临时文件失败：{e}"))?;
+    let imported = {
+        let conn = state.db.lock().map_err(|_| "数据库不可用".to_string())?;
+        import::import_file(&conn, &state.paths, &staged, &file)
+    };
+    let _ = std::fs::remove_file(&staged);
+    match imported {
+        Ok(m) => {
+            let _ = app.emit("lian://apps-changed", ());
+            Ok(UpdateOutcome {
+                ok: true,
+                changed: true,
+                message: format!("已更新到 v{}", m.version),
+            })
+        }
+        Err(e) => Err(format!("导入失败：{e}")),
+    }
+}
+
 /// 应用窗口的桥接入口。
 ///
 /// **appId 只从窗口 label 推**，页面传上来的任何标识都不作数 —— 那是应用
@@ -645,7 +844,7 @@ fn arg_value(args: &[String], flag: &str) -> Option<String> {
 /// 文件关联（`bundle.fileAssociations`）真正生效的地方。跳过已知带值参数，
 /// 别把 `--data-dir` 的路径当成要导入的文件。
 fn first_file_arg(args: &[String]) -> Option<String> {
-    const VALUE_FLAGS: [&str; 12] = [
+    const VALUE_FLAGS: [&str; 13] = [
         "--data-dir",
         "--selftest",
         "--import",
@@ -658,6 +857,7 @@ fn first_file_arg(args: &[String]) -> Option<String> {
         "--dav-history",
         "--dav-restore",
         "--history",
+        "--update-app",
     ];
     let mut i = 1usize;
     while i < args.len() {
@@ -757,6 +957,7 @@ const HELP: &str = "\
   lian-desktop --dav-sync <配置.json>     网盘同步（配置含 url/user/password/dir）
   lian-desktop --dav-history <appId>      列出网盘历史版本
   lian-desktop --dav-restore <appId> --history <名称>
+  lian-desktop --update-app <appId>       检查并安装胶囊更新（STD-002）
   lian-desktop --selftest <html>          桥接自检
   lian-desktop --version
 
@@ -790,6 +991,7 @@ pub fn run() {
     let dav_restore_id = arg_value(&args, "--dav-restore");
     let history_name = arg_value(&args, "--history");
     let import_backup_path = arg_value(&args, "--import-backup");
+    let update_app_id = arg_value(&args, "--update-app");
     SELFTEST_ACTIVE.store(selftest.is_some(), std::sync::atomic::Ordering::Relaxed);
 
     tauri::Builder::default()
@@ -986,6 +1188,24 @@ pub fn run() {
                     }
                 }
             }
+            if let Some(app_id) = update_app_id.clone() {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    match run_update_app(&handle, &app_id).await {
+                        Ok(outcome) => {
+                            println!(
+                                "{}",
+                                serde_json::to_string(&outcome).unwrap_or_default()
+                            );
+                            std::process::exit(if outcome.ok { 0 } else { 1 });
+                        }
+                        Err(e) => {
+                            eprintln!("更新失败: {e}");
+                            std::process::exit(2);
+                        }
+                    }
+                });
+            }
             if let Some(cfg_path) = dav_sync.clone() {
                 // 脚本/CI 用的无界面同步：跑完打印摘要并退出
                 let handle = app.handle().clone();
@@ -1063,6 +1283,7 @@ pub fn run() {
             import_backup,
             export_capsule,
             open_external,
+            update_app,
             bridge_call,
             selftest_report
         ])
