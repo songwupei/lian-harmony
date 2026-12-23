@@ -1,6 +1,8 @@
 package com.songwupei.lian.android.data
 
 import android.content.Context
+import com.songwupei.lian.android.sync.DavClient
+import com.songwupei.lian.android.sync.SyncConfig
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -36,10 +38,37 @@ class CapsuleUpdater(
         val app = registry.readManifest(appId) ?: return fail("找不到这个应用")
         val base = app.updateUrl.trim().trimEnd('/')
         if (base.isEmpty()) return fail("这个应用没有声明更新地址")
+        val useDav = base.startsWith("dav://")
+        var dav: DavClient? = null
+        var davPath = ""
+        if (useDav) {
+            /*
+             * 私有/作者自测更新源：`dav://updates/<slug>` 相对奁的网盘同步根目录，
+             * 用设备上已经配置好的 WebDAV 凭据鉴权下载。公开源继续用 HTTPS。
+             */
+            davPath = base.removePrefix("dav://").trimStart('/')
+            if (!isSafeRelativePath(davPath)) {
+                return fail("更新地址里的网盘路径不合法，已放弃")
+            }
+            val cfg = try {
+                SyncConfig(context).load()
+            } catch (e: Exception) {
+                return fail("读取网盘配置失败：${describe(e)}")
+            }
+            if (cfg == null || cfg.base.isBlank() || cfg.user.isBlank() || cfg.secret.isBlank()) {
+                return fail("这个应用的更新源在网盘里，请先在「设置 → 网盘同步」配置网盘")
+            }
+            dav = DavClient(cfg.base, cfg.user, cfg.secret, cfg.root)
+        }
 
         // ---- 1. 远端清单 ----
         val manifestText = try {
-            getText("$base/manifest.json")
+            if (dav != null) {
+                dav.readText("$davPath/manifest.json")
+                    ?: return fail("读取更新清单失败：网盘上没有这份清单")
+            } else {
+                getText("$base/manifest.json")
+            }
         } catch (e: Exception) {
             return fail("读取更新清单失败：${describe(e)}")
         }
@@ -54,6 +83,9 @@ class CapsuleUpdater(
         if (version.isEmpty() || file.isEmpty()) {
             return fail("更新清单缺 version 或 file，已放弃")
         }
+        if (!isSafeFileName(file)) {
+            return fail("更新清单的 file 不合法，已放弃")
+        }
 
         // ---- 2. 版本相同就不下载 ----
         if (version == app.version) {
@@ -62,7 +94,12 @@ class CapsuleUpdater(
 
         // ---- 3. 下载 ----
         val bytes = try {
-            getBytes("$base/$file")
+            if (dav != null) {
+                dav.readBytes("$davPath/$file")
+                    ?: return fail("下载失败：网盘上没有这个文件")
+            } else {
+                getBytes("$base/$file")
+            }
         } catch (e: Exception) {
             return fail("下载失败：${describe(e)}")
         }
@@ -118,4 +155,14 @@ class CapsuleUpdater(
     private fun describe(e: Exception): String = e.message ?: e.javaClass.simpleName
 
     private fun fail(message: String): Result = Result(false, false, message)
+
+    private fun isSafeRelativePath(path: String): Boolean {
+        if (path.isEmpty()) return false
+        return path.split('/').all { it.isNotEmpty() && it != "." && it != ".." }
+    }
+
+    /** STD-002 R2：清单里的 file 只能是同目录下的纯文件名。 */
+    private fun isSafeFileName(name: String): Boolean =
+        name.isNotEmpty() && !name.contains('/') && !name.contains('\\') &&
+            !name.contains("..") && !name.contains("://") && !name.contains('?')
 }

@@ -2,9 +2,10 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { downloadText, downloadBytes, DavError } from 'lianSync';
+import { downloadText, downloadBytes, DavError, WebDavBackend } from 'lianSync';
 import { AppRegistry, AppManifest } from './AppRegistry';
 import { CapsuleImporter, ImportOutcome } from './CapsuleImporter';
+import { SyncConfig, DavConfig } from './sync/SyncConfig';
 
 const TAG: string = 'CapsuleUpdater';
 
@@ -64,12 +65,44 @@ export class CapsuleUpdater {
     if (app.updateUrl.length === 0) {
       return this.fail('这个应用没有声明更新地址');
     }
-    const base: string = trimTrailingSlash(app.updateUrl);
+    const base: string = trimTrailingSlash(app.updateUrl.trim());
+    const useDav: boolean = base.startsWith('dav://');
+    let davBackend: WebDavBackend | null = null;
+    let davPath: string = '';
+    if (useDav) {
+      /*
+       * 私有/作者自测更新源：`dav://updates/<slug>` 相对奁的网盘同步根目录，
+       * 用设备上已经配置好的 WebDAV 凭据鉴权下载。这样私有更新包不用暴露到
+       * 公网；公开源继续用 HTTPS，团队日常仍走 sync。
+       */
+      davPath = base.substring('dav://'.length).replace(/^\/+/, '');
+      if (!isSafeRelativePath(davPath)) {
+        return this.fail('更新地址里的网盘路径不合法，已放弃');
+      }
+      let cfg: DavConfig | null = null;
+      try {
+        cfg = await SyncConfig.load();
+      } catch (err) {
+        return this.fail(`读取网盘配置失败：${describe(err as Object)}`, err as Object);
+      }
+      if (cfg === null || cfg.base.length === 0 || cfg.user.length === 0 || cfg.secret.length === 0) {
+        return this.fail('这个应用的更新源在网盘里，请先在「设置 → 网盘同步」配置网盘');
+      }
+      davBackend = new WebDavBackend(cfg.base, cfg.user, cfg.secret, cfg.root);
+    }
 
     // ---- 1. 远端清单 ----
     let manifestText: string = '';
     try {
-      manifestText = await downloadText(`${base}/manifest.json`);
+      if (davBackend !== null) {
+        const text: string | null = await davBackend.readText(`${davPath}/manifest.json`);
+        if (text === null) {
+          return this.fail('读取更新清单失败：网盘上没有这份清单');
+        }
+        manifestText = text;
+      } else {
+        manifestText = await downloadText(`${base}/manifest.json`);
+      }
     } catch (err) {
       return this.fail(`读取更新清单失败：${describe(err as Object)}`, err as Object);
     }
@@ -87,6 +120,9 @@ export class CapsuleUpdater {
     if (version.length === 0 || file.length === 0) {
       return this.fail('更新清单缺 version 或 file，已放弃');
     }
+    if (!isSafeFileName(file)) {
+      return this.fail('更新清单的 file 不合法，已放弃');
+    }
 
     // ---- 2. 版本相同就不下载 ----
     if (version === app.version) {
@@ -96,7 +132,15 @@ export class CapsuleUpdater {
     // ---- 3. 下载胶囊 ----
     let bytes: ArrayBuffer = new ArrayBuffer(0);
     try {
-      bytes = await downloadBytes(`${base}/${file}`, 120000);
+      if (davBackend !== null) {
+        const data: Uint8Array | null = await davBackend.readBytes(`${davPath}/${file}`);
+        if (data === null) {
+          return this.fail('下载失败：网盘上没有这个文件');
+        }
+        bytes = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+      } else {
+        bytes = await downloadBytes(`${base}/${file}`, 120000);
+      }
     } catch (err) {
       return this.fail(`下载失败：${describe(err as Object)}`, err as Object);
     }
@@ -191,6 +235,32 @@ function trimTrailingSlash(url: string): string {
     s = s.substring(0, s.length - 1);
   }
   return s;
+}
+
+/**
+ * `dav://` 后面的相对目录：不能为空、不能逃出网盘同步根目录。
+ * 允许 `updates/weekly-report` 这种多级目录。
+ */
+function isSafeRelativePath(path: string): boolean {
+  if (path.length === 0) {
+    return false;
+  }
+  const parts: string[] = path.split('/');
+  for (const p of parts) {
+    if (p.length === 0 || p === '.' || p === '..') {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** STD-002 R2：清单里的 file 只能是同目录下的纯文件名。 */
+function isSafeFileName(name: string): boolean {
+  if (name.length === 0) {
+    return false;
+  }
+  return name.indexOf('/') < 0 && name.indexOf('\\') < 0
+    && name.indexOf('..') < 0 && name.indexOf('://') < 0 && name.indexOf('?') < 0;
 }
 
 /** appId 含点号，落到文件名上收敛成安全字符。 */

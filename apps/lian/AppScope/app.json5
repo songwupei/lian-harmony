@@ -62,8 +62,11 @@
     // `lastIndexOf('</head>')` 定位注入点、被脚本字符串里的同名文本误伤的问题
     // （注入的主题色 <style> 落进 <script> 会把整段脚本撕成语法错误）；
     // 改为按 HTML 词法扫描，跳过注释与 script/style 等 raw text 内容。
-    "versionCode": 1010007,
-    "versionName": "1.1.7",
+    // **2026-12-23 → 1.2.0**：STD-002 自升级支持鉴权 WebDAV 更新源
+    // （`updateUrl` 写 `dav://updates/<slug>`，用设备上已配置的网盘同步
+    // 凭据下载清单和胶囊；公开 HTTPS 源不变）。同步协议/数据格式未变。
+    "versionCode": 1020000,
+    "versionName": "1.2.0",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }
